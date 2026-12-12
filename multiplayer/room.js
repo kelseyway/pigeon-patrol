@@ -14,23 +14,26 @@ import {
   eliminationReward, maxCredits, movementPace, playerLimit, resultsSeconds, roundSeconds, startingCredits,
 } from '../walkthrough/match-rules.js';
 import { createRocket, createRocketMotion } from '../walkthrough/rocket-motion.js';
+import {
+  activeWeaponSlot, alleyShotgun, completeWeaponReload, createAlleyPickupCheck, createPelletPattern,
+  grantAlleyShotgun, selectFieldWeapon, startWeaponReload, weaponRules, weaponSlot,
+} from '../walkthrough/weapon-rules.js';
 
 const up = new Vector3(0, 1, 0);
 const playerHitZones = [[1.58, .16], [1.31, .245], [1.06, .27], [.76, .20], [.39, .16]];
 const away = new Vector3(0, -40, 0);
 const tau = Math.PI * 2;
-const aimActions = new Set(['input', 'fire', 'throw', 'door']);
+const aimActions = new Set(['input', 'fire', 'throw', 'door', 'pickupShotgun']);
 const noInput = { side: 0, forward: 0, sprint: false };
 const birdModels = createPigeonFlock(null, 96);
 const angle = value => MathUtils.euclideanModulo(value + Math.PI, tau) - Math.PI;
 const quantize = (number, unit) => Math.round(number * unit);
 const money = (player, value) => { player.credits = Math.min(maxCredits, player.credits + value); };
-const weaponRules = weapon => weapon === 'bazooka' ? bazooka : arsenal[weapon];
-const activeSlot = player => player.bazookaEquipped ? player.bazooka : player.primary;
-const slot = weapon => ({ weapon, ammo: weaponRules(weapon).capacity, reloadAt: 0 });
 
 export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)) {
   const { collision, roomPhysics, doors, map, spawns } = world;
+  const canReachPickup = createAlleyPickupCheck(collision);
+  const castPellets = createPelletPattern();
   const observer = new Object3D();
   const flight = world.flight ?? createFlightController(map, observer, {
     onCall: (kind, bird) => queue({ type: 'birdCall', kind, point: bird.position.toArray() }),
@@ -53,8 +56,6 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
   const hits = [];
   const origin = new Vector3();
   const forward = new Vector3();
-  const right = new Vector3();
-  const vertical = new Vector3();
   const direction = new Vector3();
   const sample = new Vector3();
   const point = new Vector3();
@@ -70,18 +71,21 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
   let reason = '';
   let worldEpoch = 0;
   let emptySince = null;
+  let shotgunClaimed = false;
+  const shotgunAvailable = () => phase === 'live' && !shotgunClaimed;
 
   function queue(data) {
     pending.push(data);
   }
 
   function equip(player, key) {
-    player.primary = slot(key);
+    player.primary = weaponSlot(key);
   }
 
-  function resetBazooka(player) {
-    player.bazooka = slot('bazooka');
-    player.bazookaEquipped = false;
+  function resetFieldWeapons(player) {
+    player.bazooka = weaponSlot('bazooka');
+    player.shotgun = null;
+    selectFieldWeapon(player, 'primary');
     player.roundPigeons = 0;
   }
 
@@ -119,7 +123,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     player.spawn++;
     equip(player, player.primary.weapon);
     player.fireAt = 0;
-    resetBazooka(player);
+    resetFieldWeapons(player);
   }
 
   function startRound() {
@@ -129,6 +133,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     timer = clock + buySeconds;
     winner = null;
     reason = '';
+    shotgunClaimed = false;
     grenades.clear();
     rockets.clear();
     roomPhysics.reset();
@@ -161,7 +166,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       if (player.health <= 0) {
         spawnPlayer(player);
       } else {
-        resetBazooka(player);
+        resetFieldWeapons(player);
       }
       player.buffs.clearActive();
     }
@@ -231,6 +236,9 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     }
     if (player.health && player.buffs.rewardKill(bird, clock) === 'bottomlessMagazine') {
       player.primary.reloadAt = 0;
+      if (player.shotgun) {
+        player.shotgun.reloadAt = 0;
+      }
     }
     money(player, birdReward);
     return true;
@@ -342,7 +350,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
   }
 
   function fire(player) {
-    const equipped = activeSlot(player);
+    const equipped = activeWeaponSlot(player);
     const bottomless = hasBottomlessMagazine(equipped.weapon, player.buffs.remaining('bottomlessMagazine', clock));
     if ((phase !== 'live' && phase !== 'waiting') || !player.health || player.fireAt > clock
         || (!bottomless && equipped.reloadAt > clock)) {
@@ -350,7 +358,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     }
     const weapon = weaponRules(equipped.weapon);
     if (!bottomless && !equipped.ammo) {
-      equipped.reloadAt = clock + weapon.reload;
+      startWeaponReload(equipped, clock);
       return;
     }
     if (!bottomless) {
@@ -366,12 +374,8 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       return;
     }
 
-    right.crossVectors(forward, up).normalize();
-    vertical.crossVectors(right, forward).normalize();
     const entries = [];
-    for (let i = 0; i < weapon.pellets; i++) {
-      direction.copy(forward).addScaledVector(right, (Math.random() * 2 - 1) * weapon.spread)
-        .addScaledVector(vertical, (Math.random() * 2 - 1) * weapon.spread).normalize();
+    castPellets(forward, weapon, (direction, i) => {
       const wall = hitFrom(origin, direction, weapon.range);
       const boundary = wall?.distance ?? weapon.range;
       ray.far = boundary;
@@ -392,10 +396,11 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       } else if (wall) {
         roomPhysics.shoot(wall, direction);
       }
-      if (i < 4 || target) {
-        entries.push({ point: point.toArray(), target, ...pigeonImpact });
+      if (i < 4 || target || weapon === alleyShotgun) {
+        entries.push({ point: point.toArray(), target, ...pigeonImpact,
+          ...(weapon === alleyShotgun && wall && distance === boundary && { impact: true }) });
       }
-    }
+    });
     queue({ type: 'fire', player: player.id, weapon: equipped.weapon, origin: origin.toArray(), paths: entries });
     scareNearShot();
   }
@@ -407,11 +412,8 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         player.grenades++;
         player.grenadeRechargeAt = player.grenades < grenadeStock ? clock + grenadeRechargeSeconds : 0;
       }
-      for (const equipped of [player.primary, player.bazooka]) {
-        if (equipped.reloadAt && clock >= equipped.reloadAt) {
-          equipped.ammo = weaponRules(equipped.weapon).capacity;
-          equipped.reloadAt = 0;
-        }
+      for (const equipped of [player.primary, player.bazooka, player.shotgun]) {
+        completeWeaponReload(equipped, clock);
       }
       if (!player.health || phase === 'buy' || phase === 'results') {
         continue;
@@ -468,13 +470,15 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
   }
 
   function playerData(player) {
-    const equipped = activeSlot(player);
+    const equipped = activeWeaponSlot(player);
     return {
       id: player.id, name: player.name, team: player.team, p: player.walk.feet.toArray().map(n => +n.toFixed(4)),
       yaw: player.yaw, pitch: player.pitch, spawn: player.spawn, weapon: equipped.weapon,
       primaryWeapon: player.primary.weapon, bazookaUnlocked: player.roundPigeons >= bazookaUnlock,
       roundPigeons: player.roundPigeons,
+      hasAlleyShotgun: Boolean(player.shotgun),
       ammo: equipped.ammo, reload: equipped.reloadAt > clock, health: player.health, credits: player.credits,
+      ...(equipped.weapon === 'alleyShotgun' && { reloadRemaining: Math.max(0, equipped.reloadAt - clock) }),
       buffs: player.buffs.snapshot(clock),
       eliminations: player.eliminations, deaths: player.deaths, pigeons: player.pigeons,
       huntScore: player.pigeons + player.pigeonBonus,
@@ -510,6 +514,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     return {
       type: 'state', round, phase, scores, winner, reason, epoch: worldEpoch,
       seconds: Math.max(0, Math.ceil(timer - clock)),
+      alleyShotgunAvailable: shotgunAvailable(),
       players: [...players.values()].map(playerData),
       doors: doors.map(door => +door.angle.toFixed(4)),
       grenades: [...grenades].map(([id, { body }]) =>
@@ -532,7 +537,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       const team = counts[0] <= counts[1] ? 0 : 1;
       const player = {
         id: randomUUID().slice(0, 8), name, team, socket, walk: new WalkingBody(collision, doors, roomPhysics),
-        primary: slot('sidearm'), health: 100, spawn: 0, credits: startingCredits, buffs: createBirdBuffs(),
+        primary: weaponSlot('sidearm'), health: 100, spawn: 0, credits: startingCredits, buffs: createBirdBuffs(),
         eliminations: 0, deaths: 0, pigeons: 0, pigeonBonus: 0,
       };
       players.set(player.id, player);
@@ -579,14 +584,21 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       } else if (message.type === 'throw') {
         throwGrenade(player);
       } else if (message.type === 'reload') {
-        const equipped = activeSlot(player);
-        const weapon = weaponRules(equipped.weapon);
-        if (equipped.ammo < weapon.capacity && !equipped.reloadAt
-            && !hasBottomlessMagazine(equipped.weapon, player.buffs.remaining('bottomlessMagazine', clock))) {
-          equipped.reloadAt = clock + weapon.reload;
+        const equipped = activeWeaponSlot(player);
+        if (!hasBottomlessMagazine(equipped.weapon, player.buffs.remaining('bottomlessMagazine', clock))) {
+          startWeaponReload(equipped, clock);
         }
       } else if (message.type === 'swapWeapon' && phase === 'live' && player.roundPigeons >= bazookaUnlock) {
         player.bazookaEquipped = !player.bazookaEquipped;
+      } else if (message.type === 'selectFieldWeapon' && phase === 'live') {
+        selectFieldWeapon(player, message.slot);
+      } else if (message.type === 'pickupShotgun' && shotgunAvailable()) {
+        aimFrom(player);
+        if (canReachPickup(origin, forward)) {
+          shotgunClaimed = true;
+          grantAlleyShotgun(player);
+          queue({ type: 'pickupShotgun', player: player.id });
+        }
       } else if (message.type === 'buy') {
         const key = message.weapon;
         if (phase !== 'buy' || !Object.hasOwn(arsenal, key) || player.primary.weapon === key
@@ -668,7 +680,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         }
       }
       const frame = ++tickNumber % 2 === 0 || coos.size
-        || pending.some(event => event.type === 'blast' || event.weapon === 'bazooka');
+        || pending.some(event => event.type === 'blast' || event.type === 'pickupShotgun' || event.weapon === 'bazooka');
       const state = frame ? JSON.stringify(snapshot(false)) : null;
       const packet = state ? birdPacket() : null;
       const events = pending.splice(0).map(event => JSON.stringify(event));

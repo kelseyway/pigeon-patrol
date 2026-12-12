@@ -6,13 +6,16 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } fr
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
-import { birdStates, birdWords, buySeconds, coordinatesUnit, resultsSeconds } from '../walkthrough/match-rules.js';
-import { eyeHeight } from '../walkthrough/physics.js';
+import { arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, resultsSeconds } from '../walkthrough/match-rules.js';
+import { eyeHeight, WalkingBody } from '../walkthrough/physics.js';
 import { createPigeonBreeds } from '../walkthrough/pigeon-breeds.js';
 import { applyPigeonPose, createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
 import { jackpotBonus, jackpotPigeonFlag, pigeonBreeds, rarePigeonFlag, receivePigeonVariant } from '../walkthrough/pigeon-variants.js';
 import { createRocket, createRocketMotion } from '../walkthrough/rocket-motion.js';
+import {
+  alleyPickupPosition, alleyPickupReach, alleyShotgun, createAlleyPickupCheck,
+} from '../walkthrough/weapon-rules.js';
 
 function client() {
   const messages = [];
@@ -169,6 +172,163 @@ test('a live grenade shares damage, the blast and moving furniture with the room
 
 let officeTemplate;
 const openOffice = async () => (await (officeTemplate ??= loadWorldTemplate()))();
+
+test('the alley shotgun is visible from the supplied ground-floor pose and reachable by walking', async () => {
+  const { collision, doors, roomPhysics } = await openOffice();
+  try {
+    const body = new WalkingBody(collision, doors, roomPhysics);
+    const start = new Vector3(-8.897, 0, -68.766);
+    const facing = new Vector3(-.025, -.042, .999).normalize();
+    body.place(...start);
+    const eye = body.feet.clone().add(new Vector3(0, eyeHeight, 0));
+    const towardsPickup = alleyPickupPosition.clone().sub(eye).normalize();
+    const ray = new Raycaster(eye, towardsPickup, 0, eye.distanceTo(alleyPickupPosition) - .005);
+    ray.roomProps = true;
+    assert(towardsPickup.dot(facing) > .98);
+    assert.deepEqual(ray.intersectObject(collision), []);
+    const reachable = createAlleyPickupCheck(collision);
+    assert.equal(reachable(eye, facing), false);
+    assert(eye.distanceTo(alleyPickupPosition) > alleyPickupReach);
+    body.walk(alleyPickupPosition.x - start.x, 2.45, 2.75);
+    assert(body.feet.distanceTo(new Vector3(alleyPickupPosition.x, 0, start.z + 2.45)) < .001);
+    eye.copy(body.feet).y += eyeHeight;
+    assert.equal(reachable(eye, facing), true);
+    assert.equal(reachable(eye, facing.negate()), false);
+
+    const wall = new Mesh(new BoxGeometry(2, 2, .1), new MeshBasicMaterial());
+    wall.position.copy(eye).lerp(alleyPickupPosition, .5);
+    wall.updateMatrixWorld();
+    assert.equal(createAlleyPickupCheck(wall)(eye, facing.negate()), false);
+  } finally {
+    roomPhysics.dispose();
+  }
+});
+
+test('the room owns the single live-round pickup, independent weapon slots, and late-join snapshots', async () => {
+  const room = createRoom('ALLEY', await openOffice(), []);
+  const amber = client();
+  const blue = client();
+  const shooter = room.add(amber, 'Amber', '');
+  const other = room.add(blue, 'Blue', '');
+  const state = (peer = amber) => peer.messages.findLast(message => message.type === 'state');
+  const self = () => state().players.find(player => player.id === shooter.id);
+  const act = (type, rest = {}, player = shooter) => room.action(player, { type, ...rest });
+  let clock = 0;
+  const step = (seconds = 0) => {
+    clock += seconds;
+    room.tick(seconds);
+    room.tick(0);
+  };
+  const aim = { yaw: Math.PI, pitch: -.3 };
+  const near = player => player.walk.place(alleyPickupPosition.x, 0, alleyPickupPosition.z - 1.5);
+  const events = type => amber.messages.filter(message => message.type === type);
+  try {
+    step();
+    act('buy', { weapon: 'alleyShotgun' });
+    assert.equal(shooter.primary.weapon, 'sidearm');
+    act('buy', { weapon: 'scatter' });
+    near(shooter);
+    act('pickupShotgun', aim);
+    step();
+    assert.equal(state().alleyShotgunAvailable, false);
+    assert.equal(self().weapon, 'scatter');
+    assert.equal(self().hasAlleyShotgun, false);
+    step(buySeconds + .01);
+    assert.equal(state().alleyShotgunAvailable, true);
+    const early = client();
+    const observer = room.add(early, 'Early', '');
+    assert.equal(early.messages[0].state.alleyShotgunAvailable, true);
+    near(observer);
+    act('pickupShotgun', aim, observer);
+    assert.equal(observer.health, 0);
+    shooter.walk.place(0, 0, 0);
+    act('pickupShotgun', { ...aim, p: alleyPickupPosition.toArray(), player: other.id });
+    near(shooter);
+    act('pickupShotgun', { yaw: 0, pitch: 0 });
+    act('selectFieldWeapon', { slot: 'shotgun' });
+    assert.equal(shooter.shotgun, null);
+    act('fire', { yaw: Math.PI, pitch: .7 });
+    step(arsenal.scatter.interval + .01);
+    act('pickupShotgun', aim);
+    near(other);
+    act('pickupShotgun', aim, other);
+    other.walk.place(-8.997, 0, -63);
+    step();
+    assert.equal(other.shotgun, null);
+    assert.equal(state(blue).alleyShotgunAvailable, false);
+    assert.deepEqual(events('pickupShotgun'), [{ type: 'pickupShotgun', player: shooter.id }]);
+    assert.equal(self().weapon, 'alleyShotgun');
+    assert.equal(self().ammo, alleyShotgun.capacity);
+    assert.equal(self().primaryWeapon, 'scatter');
+    assert.equal(self().roundPigeons, 0);
+    assert.equal(self().bazookaUnlocked, false);
+    const late = client();
+    room.add(late, 'Late', '');
+    assert.equal(late.messages[0].state.alleyShotgunAvailable, false);
+    assert.equal(late.messages[0].state.players.find(player => player.id === shooter.id).hasAlleyShotgun, true);
+
+    act('swapWeapon');
+    step();
+    assert.equal(self().weapon, 'alleyShotgun');
+    act('fire', { yaw: 0, pitch: .2 });
+    act('fire', { yaw: 0, pitch: .2 });
+    step();
+    const shot = events('fire').at(-1);
+    assert.equal(shot.weapon, 'alleyShotgun');
+    assert.equal(shot.paths.length, alleyShotgun.pellets);
+    assert.equal(new Set(shot.paths.map(path => JSON.stringify(path.point))).size, alleyShotgun.pellets);
+    assert.equal(events('fire').length, 2);
+    assert.equal(self().ammo, alleyShotgun.capacity - 1);
+    act('reload');
+    act('selectFieldWeapon', { slot: 'primary' });
+    step();
+    assert.equal(self().weapon, 'scatter');
+    assert.equal(self().ammo, arsenal.scatter.capacity - 1);
+    step(alleyShotgun.reload + .01);
+    act('selectFieldWeapon', { slot: 'shotgun' });
+    step();
+    assert.equal(self().ammo, alleyShotgun.capacity);
+
+    shooter.shotgun.ammo = 0;
+    shooter.buffs.rewardKill({ breed: 'lookout' }, clock);
+    act('reload');
+    act('fire', { yaw: 0, pitch: .2 });
+    step();
+    assert.equal(events('fire').length, 3);
+    assert.equal(self().ammo, 0);
+    assert.equal(self().reload, false);
+    assert(self().buffs.bottomlessMagazine > 0);
+    shooter.roundPigeons = bazookaUnlock;
+    act('swapWeapon');
+    step();
+    assert.equal(self().weapon, 'bazooka');
+    act('swapWeapon');
+    step();
+    assert.equal(self().weapon, 'alleyShotgun');
+    step(8.01);
+    act('fire', { yaw: 0, pitch: .2 });
+    step();
+    assert.equal(events('fire').length, 3);
+    assert.equal(self().reload, true);
+
+    other.health = 0;
+    step();
+    assert.equal(state().phase, 'results');
+    assert.equal(state().alleyShotgunAvailable, false);
+    step(resultsSeconds + .01);
+    assert.equal(state().phase, 'buy');
+    assert.equal(self().hasAlleyShotgun, false);
+    assert.equal(self().weapon, 'scatter');
+    near(shooter);
+    step(buySeconds + .01);
+    assert.equal(state().alleyShotgunAvailable, true);
+    act('pickupShotgun', aim);
+    step();
+    assert.equal(events('pickupShotgun').length, 2);
+  } finally {
+    room.dispose();
+  }
+});
 const seeded = initial => () => {
   initial = (Math.imul(initial, 1664525) + 1013904223) >>> 0;
   return initial / 2 ** 32;
