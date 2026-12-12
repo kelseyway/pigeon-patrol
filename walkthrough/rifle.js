@@ -347,11 +347,11 @@ export function createRifle() {
         play(Math.max(.07, .62 * (1 - distance / 23)));
       }
     },
-    shoot() {
-      if (!model.visible || reloadRemaining > 0) {
+    shoot(weapon = selected) {
+      if (!model.visible || (weapon === selected && reloadRemaining > 0)) {
         return false;
       }
-      const launcher = selected === 'bazooka';
+      const launcher = weapon === 'bazooka';
       translation = Math.min(0.092, translation + (launcher ? .087 : .048));
       rotation = Math.min(0.14, rotation + (launcher ? .132 : .058));
       flashRemaining = 0.051;
