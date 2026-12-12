@@ -12,6 +12,7 @@ import {
   angleUnit, arsenal, birdReward, birdStates, birdWords, buySeconds, coordinatesUnit,
   eliminationReward, maxCredits, movementPace, playerLimit, resultsSeconds, roundSeconds, startingCredits,
 } from '../walkthrough/match-rules.js';
+import { createRocket, createRocketMotion } from '../walkthrough/rocket-motion.js';
 
 const up = new Vector3(0, 1, 0);
 const playerHitZones = [[1.58, .16], [1.31, .245], [1.06, .27], [.76, .20], [.39, .16]];
@@ -38,8 +39,10 @@ export function createRoom(code, world) {
     });
   const players = new Map();
   const grenades = new Map();
+  const rockets = new Map();
   const grenadeMotion = createGrenadeMotion(collision, roomPhysics.impact);
-  let nextGrenade = 0;
+  const advanceRocket = createRocketMotion(collision, (ray, player) => actorContact(ray, player).distance);
+  let nextExplosive = 0;
   const originalDoors = doors.map(door => ({ angle: door.angle, open: door.open }));
   const scores = [0, 0];
   const ray = new Raycaster();
@@ -126,6 +129,7 @@ export function createRoom(code, world) {
     winner = null;
     reason = '';
     grenades.clear();
+    rockets.clear();
     roomPhysics.reset();
     resetDoors();
     resetBirds();
@@ -150,6 +154,7 @@ export function createRoom(code, world) {
     winner = null;
     reason = '';
     timer = 0;
+    rockets.clear();
     for (const player of players.values()) {
       if (player.health <= 0) {
         spawnPlayer(player);
@@ -164,6 +169,7 @@ export function createRoom(code, world) {
     timer = clock + resultsSeconds;
     winner = team;
     reason = detail;
+    rockets.clear();
     if (team !== null) {
       scores[team]++;
     }
@@ -229,7 +235,7 @@ export function createRoom(code, world) {
     const body = createGrenadeBody();
     aimFrom(player);
     grenadeMotion.launch(body, origin, forward);
-    grenades.set(++nextGrenade, { body, player });
+    grenades.set(++nextExplosive, { body, player });
     player.grenades--;
     player.grenadeReadyAt = clock + grenadeThrowInterval;
     player.grenadeRechargeAt ||= clock + grenadeRechargeSeconds;
@@ -282,6 +288,51 @@ export function createRoom(code, world) {
       weapon: rocket ? 'bazooka' : 'grenade', pigeonHits, rarePigeonHits, hit });
   }
 
+  function actorContact(ray, player) {
+    let distance = Infinity;
+    let victim;
+    let pigeon;
+    let headshot = false;
+    for (const other of players.values()) {
+      if (other === player || !other.health || phase !== 'live') {
+        continue;
+      }
+      for (const [height, radius] of playerHitZones) {
+        sphere.center.copy(other.walk.feet).y += height;
+        sphere.radius = radius;
+        const contact = ray.ray.intersectSphere(sphere, sample);
+        const reach = contact ? ray.ray.origin.distanceTo(contact) : Infinity;
+        if (reach <= ray.far && reach < distance) {
+          distance = reach;
+          victim = other;
+          headshot = height > 1.5;
+        }
+      }
+    }
+    ray.far = Math.min(ray.far, distance);
+    for (const bird of birds) {
+      if (!bird.alive) {
+        continue;
+      }
+      const reach = birdModels.hit(bird, ray);
+      if (reach < distance) {
+        distance = reach;
+        victim = undefined;
+        pigeon = bird;
+        ray.far = reach;
+      }
+    }
+    return { distance, victim, pigeon, headshot };
+  }
+
+  function scareNearShot() {
+    for (const bird of birds) {
+      if (bird.alive && bird.position.distanceToSquared(origin) < 7.5 ** 2) {
+        flight.scare(bird, origin, clock);
+      }
+    }
+  }
+
   function fire(player) {
     const equipped = activeSlot(player);
     if ((phase !== 'live' && phase !== 'waiting') || !player.health || player.fireAt > clock
@@ -289,7 +340,6 @@ export function createRoom(code, world) {
       return;
     }
     const weapon = weaponRules(equipped.weapon);
-    const rocket = weapon === bazooka;
     if (!equipped.ammo) {
       equipped.reloadAt = clock + weapon.reload;
       return;
@@ -297,69 +347,35 @@ export function createRoom(code, world) {
     equipped.ammo--;
     player.fireAt = clock + weapon.interval;
     aimFrom(player);
+    if (weapon === bazooka) {
+      const body = createRocket(origin, forward);
+      rockets.set(++nextExplosive, { body, player });
+      queue({ type: 'fire', player: player.id, weapon: equipped.weapon, origin: origin.toArray(), paths: [] });
+      scareNearShot();
+      return;
+    }
+
     right.crossVectors(forward, up).normalize();
     vertical.crossVectors(right, forward).normalize();
     const entries = [];
-    const pellets = rocket ? 1 : weapon.pellets;
-    for (let i = 0; i < pellets; i++) {
-      direction.copy(forward);
-      if (!rocket) {
-        direction.addScaledVector(right, (Math.random() * 2 - 1) * weapon.spread)
-          .addScaledVector(vertical, (Math.random() * 2 - 1) * weapon.spread).normalize();
-      }
+    for (let i = 0; i < weapon.pellets; i++) {
+      direction.copy(forward).addScaledVector(right, (Math.random() * 2 - 1) * weapon.spread)
+        .addScaledVector(vertical, (Math.random() * 2 - 1) * weapon.spread).normalize();
       const wall = hitFrom(origin, direction, weapon.range);
-      let distance = wall?.distance ?? weapon.range;
-      let victim;
-      let pigeon;
-      let headshot = false;
-      for (const other of players.values()) {
-        if (other === player || !other.health || phase !== 'live') {
-          continue;
-        }
-        for (const [height, radius] of playerHitZones) {
-          sphere.center.copy(other.walk.feet).y += height;
-          sphere.radius = radius;
-          const contact = ray.ray.intersectSphere(sphere, sample);
-          const reach = contact ? origin.distanceTo(contact) : Infinity;
-          if (reach < distance) {
-            distance = reach;
-            victim = other;
-            headshot = height > 1.5;
-          }
-        }
-      }
-      ray.far = distance;
-      for (const bird of birds) {
-        if (!bird.alive) {
-          continue;
-        }
-        const reach = birdModels.hit(bird, ray);
-        if (reach < distance) {
-          distance = reach;
-          victim = undefined;
-          pigeon = bird;
-          ray.far = reach;
-        }
-      }
+      const boundary = wall?.distance ?? weapon.range;
+      ray.far = boundary;
+      const { distance: actorDistance, victim, pigeon, headshot } = actorContact(ray, player);
+      const distance = Math.min(boundary, actorDistance);
       point.copy(origin).addScaledVector(direction, distance);
-      if (rocket) {
-        queue({ type: 'fire', player: player.id, weapon: equipped.weapon,
-          origin: origin.toArray(), paths: [{ point: point.toArray(), target: '' }] });
-        if (wall && !victim && !pigeon) {
-          point.addScaledVector(direction, -.035);
-        }
-        detonate(++nextGrenade, point, player, true);
-        return;
-      }
       let target = '';
       let pigeonImpact;
-      if (victim) {
+      if (actorDistance < boundary && victim) {
         if (victim.team !== player.team) {
           const falloff = Math.max(.63, 1 - distance / (weapon.range * 2.7));
           damagePlayer(player, victim, Math.max(1, Math.round(weapon.damage * falloff * (headshot ? 1.9 : 1))));
           target = 'player';
         }
-      } else if (pigeon) {
+      } else if (actorDistance < boundary && pigeon) {
         pigeonImpact = { rarePigeon: pigeon.rare, downed: damageBird(pigeon, player, 1) };
         target = 'pigeon';
       } else if (wall) {
@@ -370,11 +386,7 @@ export function createRoom(code, world) {
       }
     }
     queue({ type: 'fire', player: player.id, weapon: equipped.weapon, origin: origin.toArray(), paths: entries });
-    for (const bird of birds) {
-      if (bird.alive && bird.position.distanceToSquared(origin) < 7.5 ** 2) {
-        flight.scare(bird, origin, clock);
-      }
-    }
+    scareNearShot();
   }
 
   function updatePlayers(dt) {
@@ -490,6 +502,7 @@ export function createRoom(code, world) {
       doors: doors.map(door => +door.angle.toFixed(4)),
       grenades: [...grenades].map(([id, { body }]) =>
         [id, ...body.position, body.rotation.x, body.rotation.z]),
+      rockets: [...rockets].map(([id, { body }]) => [id, ...body.position, ...body.heading]),
       office: roomPhysics.takeNetworkState(full),
     };
   }
@@ -522,6 +535,11 @@ export function createRoom(code, world) {
     },
     remove(player) {
       players.delete(player.id);
+      for (const [id, rocket] of rockets) {
+        if (rocket.player === player) {
+          rockets.delete(id);
+        }
+      }
       if (!players.size) {
         emptySince = Date.now();
       }
@@ -615,7 +633,13 @@ export function createRoom(code, world) {
           flight.spawn(bird, clock);
         }
       }
-      const frame = ++tickNumber % 2 === 0 || pending.some(event => event.type === 'blast');
+      for (const [id, { body, player }] of rockets) {
+        if (advanceRocket(body, dt, player)) {
+          rockets.delete(id);
+          detonate(id, body.position, player, true);
+        }
+      }
+      const frame = ++tickNumber % 2 === 0 || pending.some(event => event.type === 'blast' || event.weapon === 'bazooka');
       const state = frame ? JSON.stringify(snapshot(false)) : null;
       const packet = state ? birdPacket() : null;
       const events = pending.splice(0).map(event => JSON.stringify(event));

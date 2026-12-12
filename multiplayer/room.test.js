@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { Object3D, Raycaster, Vector3 } from 'three';
+import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
-import { bazooka } from '../walkthrough/bazooka-rules.js';
+import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import { birdWords, buySeconds, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight } from '../walkthrough/physics.js';
 import { applyPigeonPose, createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
 import { jackpotBonus, jackpotPigeonFlag, rarePigeonFlag, setPigeonVariant } from '../walkthrough/pigeon-variants.js';
+import { createRocket, createRocketMotion } from '../walkthrough/rocket-motion.js';
 
 function client() {
   const messages = [];
@@ -25,6 +26,73 @@ function client() {
     },
   };
 }
+
+test('rocket motion sweeps a thin surface that moves into the path after launch', () => {
+  const wall = new Mesh(new BoxGeometry(.02, 3, 3), new MeshBasicMaterial());
+  wall.position.x = 12;
+  wall.updateMatrixWorld();
+  const rocket = createRocket(new Vector3(), new Vector3(1, 0, 0));
+  const advance = createRocketMotion(wall, ray => {
+    assert.equal(ray.roomProps, true);
+    return Infinity;
+  });
+  assert.equal(advance(rocket, .1), false);
+  assert.equal(rocket.position.x, bazooka.speed * .1);
+  wall.position.x = 6;
+  wall.updateMatrixWorld();
+  assert.equal(advance(rocket, .4), true);
+  assert(Math.abs(rocket.position.x - 5.955) < 1e-6);
+});
+
+test('an unobstructed rocket keeps flying until the exact range limit', () => {
+  const rocket = createRocket(new Vector3(2, 2, 2), new Vector3(0, 0, -2));
+  const advance = createRocketMotion(new Object3D(), () => Infinity);
+  assert.equal(advance(rocket, (bazooka.range - .1) / bazooka.speed), false);
+  assert.equal(advance(rocket, .1), true);
+  assert.equal(rocket.remaining, 0);
+  assert(Math.abs(rocket.position.z - (2 - bazooka.range)) < 1e-9);
+});
+
+test('an authoritative rocket hits an opponent who steps into the path after launch', () => {
+  const floor = new Mesh(new BoxGeometry(50, .1, 50), new MeshBasicMaterial());
+  floor.position.y = -.05;
+  floor.updateMatrixWorld();
+  const room = createRoom('TEST4', {
+    collision: floor, doors: [], map: { zones: [] },
+    roomPhysics: {
+      reset() {}, update() {}, dispose() {}, takeNetworkState() {},
+      explode() {},
+    },
+    spawns: [new Vector3(), new Vector3(.8, 0, -8)].map(position => ({ position, yaw: 0 })),
+  });
+  const amber = client();
+  const blue = client();
+  const shooter = room.add(amber, 'Amber', '');
+  const opponent = room.add(blue, 'Blue', '');
+  const blasts = peer => peer.messages.filter(message => message.type === 'blast');
+
+  try {
+    room.tick(0);
+    room.tick(buySeconds + .01);
+    shooter.roundPigeons = bazookaUnlock;
+    room.action(shooter, { type: 'swapWeapon' });
+    room.action(shooter, { type: 'fire', yaw: 0, pitch: -.018 });
+    room.tick(.12);
+    assert.equal(opponent.health, 100);
+    assert.deepEqual(blasts(blue), []);
+    opponent.walk.place(0, 0, -8);
+    room.tick(.3);
+    const [blast] = blasts(blue);
+    assert.equal(blast.weapon, 'bazooka');
+    assert.equal(blast.hit, true);
+    assert(blast.point[2] > -8 && blast.point[2] < -7.7);
+    assert.equal(opponent.health, 0);
+    assert.equal(shooter.health, 100);
+    assert.deepEqual(blasts(amber), [blast]);
+  } finally {
+    room.dispose();
+  }
+});
 
 test('a live grenade shares damage, the blast and moving furniture with the room', async () => {
   const metadata = JSON.parse(await readFile(new URL('../scene-index.json', import.meta.url), 'utf8'));
@@ -246,12 +314,31 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
     assert.equal(current().weapon, 'bazooka');
     assert.equal(current().primaryWeapon, 'sidearm');
     assert.equal(current().ammo, 1);
-    shoot(10);
+    player.walk.place(nodes[10].position.x, nodes[10].position.y - eyeHeight, 3);
+    room.action(player, { type: 'fire', yaw: 0, pitch: 0 });
+    step(.04);
     assert.equal(latestFire().weapon, 'bazooka');
+    assert.deepEqual(latestFire().paths, []);
+    assert.equal(current().roundPigeons, 10);
+    assert.equal(amber.messages.some(message => message.type === 'blast'), false);
+    const [inFlight] = state().rockets;
+    assert.deepEqual(inFlight.slice(1), [nodes[10].position.x, nodes[10].position.y, 3 - bazooka.speed * .04, 0, 0, -1]);
+    assert.deepEqual(blue.messages.findLast(message => message.type === 'state').rockets, [inFlight]);
+    const late = client();
+    const observer = room.add(late, 'Observer', '');
+    assert.deepEqual(late.messages[0].state.rockets, [inFlight]);
+
+    step(.15);
     const blast = amber.messages.findLast(message => message.type === 'blast');
+    assert.equal(blast.id, inFlight[0]);
     assert.equal(blast.weapon, 'bazooka');
     assert.equal(blast.radius, bazooka.radius);
     assert.equal(blast.pigeonHits.length, 1);
+    assert.deepEqual(state().rockets, []);
+    for (const peer of [amber, blue, late]) {
+      assert.deepEqual(peer.messages.filter(message => message.type === 'blast'), [blast]);
+    }
+    room.remove(observer);
     assert.equal(jackpots().length, 3);
     assert.equal(current().roundPigeons, 11);
     assert.equal(current().huntScore, 12 + 3 * jackpotBonus);
@@ -273,8 +360,14 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
     assert.equal(current().reload, false);
     assert.equal(current().ammo, 1);
 
+    room.action(player, { type: 'fire', yaw: 0, pitch: .3 });
+    step(.04);
+    assert.equal(state().rockets.length, 1);
     opponent.health = 0;
     step(0);
+    assert.equal(state().phase, 'results');
+    assert.deepEqual(state().rockets, []);
+    assert.deepEqual(amber.messages.filter(message => message.type === 'blast'), [blast]);
     step(resultsSeconds + .01);
     assert.equal(state().phase, 'buy');
     assert.equal(current().roundPigeons, 0);
