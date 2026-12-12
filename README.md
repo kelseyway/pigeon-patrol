@@ -34,7 +34,12 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name,
 
 Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your uniform and boots. Grounded steps use five sound variations each for carpet and hard flooring on both levels.
 
-Each spawn has a 1-in-10 chance of producing a round, wobbling pigeon with triple health and a distinct hit call. Gold-crowned jackpot pigeons patrol slowly in Boardroom A, Meeting Rooms B and E, upstairs Meeting H, and Meeting Room O. A jackpot awards two bonus hunt points and one pigeon kill toward the bazooka.
+<!-- pigeon breeds, rare variant, and jackpot scoring from walkthrough/pigeon-breeds.js and walkthrough/pigeon-variants.js -->
+- **Meeting Loafers** have cream necks and crooked tails. Three to five hide near or under furniture in one or two meeting rooms each round. Listen for a quiet double coo. A startled flock waddles away in single file. Each Loafer awards two bonus hunt points and one kill toward the bazooka.
+- **Corridor Sprinters** have bold wing stripes. They run along the floor around cover, then pause.
+- **Lookouts** have bright green necks. When approached on a perch, they sound an alarm and scatter nearby birds.
+
+Every breed has an independent 1-in-10 chance to spawn as a fat pigeon with triple health and a distinct hit call.
 
 <!-- Timed pigeon breed rewards from walkthrough/bird-buffs.js and walkthrough/match-rules.js -->
 Down a Corridor Sprinter for **Fleet Feet**, which increases walking and sprinting speed by 25% for 12 seconds. Down a Lookout for **Bottomless Magazine**, which lets you fire your primary weapon for 8 seconds without using ammo or reloading. The bazooka uses its own ammo.
