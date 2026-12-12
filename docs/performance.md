@@ -93,3 +93,5 @@ before smoothing or clamping. Keep automation outside the per-frame path.
 Verify checkpoints and trigger outcomes before comparing performance. Run
 `npm test` for aggregation, gate and multiplayer checks, then exercise every
 changed scenario on the reference GPU.
+
+See the [initial M5 Max calibration](performance/m5-max-calibration.md) for reference measurements and raw samples.
