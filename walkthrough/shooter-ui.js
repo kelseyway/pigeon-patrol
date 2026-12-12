@@ -1,5 +1,6 @@
 import { grenadeRechargeSeconds, grenadeStock } from './grenade-motion.js';
 import { bazookaUnlock } from './bazooka-rules.js';
+import { birdBuffs } from './bird-buffs.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -44,6 +45,17 @@ export function createShooterUI() {
   const healthFill = element('span', 'shooter-health-fill');
   healthBar.append(healthFill);
   objective.append(healthHeading, healthBar);
+  const buffs = element('ul', 'shooter-buffs');
+  buffs.hidden = true;
+  buffs.setAttribute('aria-label', 'Active buffs');
+  const buffRows = Object.entries(birdBuffs).map(([key, { name }]) => {
+    const row = element('li', 'shooter-buff');
+    const time = element('span', 'shooter-buff-time');
+    row.append(element('span', '', name), time);
+    buffs.append(row);
+    return { key, row, time };
+  });
+  objective.append(buffs);
 
   const weapon = element('section', 'shooter-weapon');
   const ammunition = element('p', 'shooter-ammunition');
@@ -99,7 +111,7 @@ export function createShooterUI() {
 
   return {
     update({ ammo, reloading, kills, alive, next, health, grenades, grenadeRecharge,
-      online, eliminations, weaponName, bazookaEquipped, bazookaKills = kills, huntScore = kills }) {
+      online, eliminations, weaponName, bazookaEquipped, bottomless, bazookaKills = kills, huntScore = kills }) {
       setText(count, `${alive} live pigeon${alive === 1 ? '' : 's'}`);
       setText(tally, online ? `${eliminations} eliminations · ${kills} pigeons`
         : `${kills} pigeon${kills === 1 ? '' : 's'} down`);
@@ -117,10 +129,10 @@ export function createShooterUI() {
       if (nextTarget.hidden === showTarget) {
         nextTarget.hidden = !showTarget;
       }
-      setText(magazine, String(ammo).padStart(2, '0'));
-      const status = reloading ? 'Reloading…' : ammo === 0 ? 'Reload' : '';
+      setText(magazine, bottomless ? '∞' : String(ammo).padStart(2, '0'));
+      const status = bottomless ? '' : reloading ? 'Reloading…' : ammo === 0 ? 'Reload' : '';
       setText(weaponStatus, status);
-      weapon.classList.toggle('shooter-low-ammo', ammo <= 2);
+      weapon.classList.toggle('shooter-low-ammo', !bottomless && ammo <= 2);
       if (health !== lastHealth) {
         lastHealth = health;
         setText(healthValue, String(health));
@@ -134,6 +146,23 @@ export function createShooterUI() {
         setText(grenadeCount, `${grenades} / ${grenadeStock}`);
         setText(rechargeStatus, grenadeRecharge > 0 ? `Next grenade in ${Math.ceil(grenadeRecharge)}s`
           : `Auto-refills every ${grenadeRechargeSeconds}s`);
+      }
+    },
+    updateBuffs(remaining) {
+      let active = false;
+      for (const { key, row, time } of buffRows) {
+        const seconds = Math.ceil(remaining(key));
+        const visible = seconds > 0;
+        if (row.hidden === visible) {
+          row.hidden = !visible;
+        }
+        if (visible) {
+          active = true;
+          setText(time, `${seconds}s`);
+        }
+      }
+      if (buffs.hidden === active) {
+        buffs.hidden = !active;
       }
     },
     show(visible) {

@@ -19,7 +19,7 @@ export const arsenal = Object.freeze({
     damage: 16, spread: .062, range: 17, pellets: 7, detail: '6 shells · wide spread up close' },
 });
 
-export const movementPace = sprint => sprint ? 4.1 : 2.75;
+export const movementPace = (sprint, fleetFeet = false) => (sprint ? 4.1 : 2.75) * (fleetFeet ? 1.25 : 1);
 
 // Pigeons share a compact fixed-width pose stream so a full flock can update every snapshot.
 export const birdWords = 11;

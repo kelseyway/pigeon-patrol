@@ -368,6 +368,9 @@ export function createRifle() {
       flashRemaining = 0;
       flash.visible = false;
     },
+    cancelReload() {
+      reloadRemaining = 0;
+    },
     setVisible(visible) {
       model.visible = visible;
     },

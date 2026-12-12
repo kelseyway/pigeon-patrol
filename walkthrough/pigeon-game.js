@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { bazooka, bazookaUnlock } from './bazooka-rules.js';
+import { cooRange, createBirdBuffs, hasBottomlessMagazine } from './bird-buffs.js';
 import { createBloodEffects } from './blood-effects.js';
-import { createPigeonHitSound } from './game-audio.js';
+import { createPigeonCooSound, createPigeonHitSound } from './game-audio.js';
 import { createGrenades } from './grenades.js';
 import { createMatchAvatars } from './match-avatars.js';
 import { angleUnit, arsenal, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
@@ -17,13 +18,14 @@ const respawnDelay = 3.5;
 const range = 43;
 const up = new THREE.Vector3(0, 1, 0);
 
-export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn }) {
+export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn,
+  map = createFlightMap(collider, metadata), slots = pigeonSpawnSlots(map) }) {
   const rifle = createRifle();
   const blood = createBloodEffects(scene);
   const playRareHit = createPigeonHitSound();
-  const map = createFlightMap(collider, metadata);
+  const playCoo = createPigeonCooSound();
+  const buffs = createBirdBuffs();
   const flight = createFlightController(map, camera);
-  const slots = pigeonSpawnSlots(map);
   const flock = createPigeonFlock(scene, Math.max(96, slots.length));
   const avatars = createMatchAvatars(scene);
   const birds = slots.map((slot, number) => {
@@ -49,6 +51,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   let onlineBirds = [];
   let onlineAlive = 0;
   let onlineReloading;
+  let audible = false;
 
   const aim = new THREE.Raycaster();
   aim.firstHitOnly = true;
@@ -74,6 +77,12 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   let nextRocket = 0;
   const blastDirection = new THREE.Vector3();
   const playerCenter = new THREE.Vector3();
+  const cooPosition = new THREE.Vector3();
+  const cooOffset = new THREE.Vector3();
+  const listenerRight = new THREE.Vector3();
+  const lookDirection = new THREE.Vector3();
+  const buffRemaining = key => network ? network.buffRemaining(key) : buffs.remaining(key, now);
+  const bottomlessFor = weapon => hasBottomlessMagazine(weapon, buffRemaining('bottomlessMagazine'));
 
   function visible(bird) {
     return Math.abs(camera.position.y - bird.position.y) < 3.4
@@ -106,6 +115,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   function stats() {
+    ui.updateBuffs(buffRemaining);
     if (network) {
       const self = network.self;
       if (self) {
@@ -113,6 +123,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         ui.update({ online: true, alive: onlineAlive, ammo: self.ammo, reloading: self.reload,
           kills: self.pigeons, huntScore: self.huntScore, eliminations: self.eliminations, health: self.health,
           weaponName: activeBazooka ? bazooka.name : arsenal[self.weapon].name,
+          bottomless: bottomlessFor(self.weapon),
           bazookaEquipped: activeBazooka, bazookaKills: self.roundPigeons,
           grenades: self.grenades, grenadeRecharge: self.grenadeRecharge });
       }
@@ -137,6 +148,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       ammo: bazookaEquipped ? bazookaAmmo : ammo,
       reloading: (bazookaEquipped ? bazookaReloadTime : reloadTime) > 0,
       weaponName: bazookaEquipped ? bazooka.name : arsenal.carbine.name,
+      bottomless: bottomlessFor(bazookaEquipped ? 'bazooka' : 'carbine'),
       bazookaEquipped, kills, huntScore: kills + bonusPoints, alive, next, health,
       grenades: grenades.count, grenadeRecharge: grenades.rechargeTime,
     });
@@ -144,7 +156,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
 
   function reload() {
     if (network) {
-      if (network.canFire && network.self?.health) {
+      if (network.canFire && network.self?.health && !bottomlessFor(network.self.weapon)) {
         network.reload();
       }
       return;
@@ -158,7 +170,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       }
       bazookaReloadTime = bazooka.reload;
     } else {
-      if (ammo === magazine || reloadTime > 0) {
+      if (ammo === magazine || reloadTime > 0 || bottomlessFor('carbine')) {
         return;
       }
       reloadTime = 1.35;
@@ -170,16 +182,17 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   function fire() {
     if (network) {
       const self = network.self;
-      if (network.canFire && self?.health && !self.reload && cooldown <= 0) {
+      if (network.canFire && self?.health && (!self.reload || bottomlessFor(self.weapon)) && cooldown <= 0) {
         cooldown = (self.weapon === 'bazooka' ? bazooka : arsenal[self.weapon]).interval;
         network.fire(camera.rotation.y, camera.rotation.x);
       }
       return;
     }
-    if (health <= 0 || cooldown > 0 || (bazookaEquipped ? bazookaReloadTime : reloadTime) > 0) {
+    const bottomless = bottomlessFor(bazookaEquipped ? 'bazooka' : 'carbine');
+    if (health <= 0 || cooldown > 0 || (!bottomless && (bazookaEquipped ? bazookaReloadTime : reloadTime) > 0)) {
       return;
     }
-    if ((bazookaEquipped ? bazookaAmmo : ammo) === 0) {
+    if (!bottomless && (bazookaEquipped ? bazookaAmmo : ammo) === 0) {
       reload();
       return;
     }
@@ -197,7 +210,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       stats();
       return;
     }
-    ammo--;
+    if (!bottomless) {
+      ammo--;
+    }
     cooldown = 0.105;
     const blocker = firstContact(origin, shotDirection, range);
     const boundary = blocker?.distance ?? range;
@@ -278,6 +293,12 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   function receiveMatchEvent(event) {
+    if (event.type === 'birdwatcherCoo') {
+      if (network.canFire && network.self?.health && buffRemaining('birdwatcher') > 0) {
+        cooAt(cooPosition.fromArray(event.point));
+      }
+      return;
+    }
     if (event.type === 'jackpot' && event.player === network.identity.id) {
       ui.jackpot(event.bonus);
       return;
@@ -363,6 +384,12 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
 
   function killBird(bird, direction, explosive = false) {
     kills++;
+    if (health > 0 && buffs.rewardKill(bird, now) === 'bottomlessMagazine') {
+      reloadTime = 0;
+      if (!bazookaEquipped) {
+        rifle.cancelReload();
+      }
+    }
     if (bird.jackpot) {
       bonusPoints += jackpotBonus;
       ui.jackpot(jackpotBonus);
@@ -377,6 +404,17 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
 
   function soundRareHit(point) {
     playRareHit(camera.position.distanceTo(point));
+  }
+
+  function cooAt(point) {
+    if (!audible) {
+      return;
+    }
+    const distance = cooOffset.subVectors(point, camera.position).length();
+    if (distance < cooRange && map.clearSegment(camera.position, point, false, false, 0)) {
+      listenerRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      playCoo(distance, listenerRight.dot(cooOffset) / Math.max(1, distance));
+    }
   }
 
   function hitBird(bird, direction, damage = 1, explosive = false) {
@@ -417,6 +455,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       ui.hurt();
       if (health === 0) {
         shooting = false;
+        buffs.clearActive();
         respawnTime = 1.4;
       }
     }
@@ -480,6 +519,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     respawnTime = 0;
     kills = 0;
     bonusPoints = 0;
+    buffs.reset();
     ui.clearJackpot();
     shooting = false;
     cooldown = reloadTime = now = hudTime = 0;
@@ -515,6 +555,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       stats();
     },
     get alive() { return network ? Boolean(network.self?.health) : health > 0; },
+    get fleetFeet() { return buffRemaining('fleetFeet') > 0; },
     setMatch(client) {
       network = client;
       onlineBirds = [];
@@ -544,7 +585,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       const self = network.self;
       avatars.receive(state.players, network.identity.id);
       rifle.setWeapon(self.weapon);
-      if (self.reload && self.weapon !== onlineReloading) {
+      if (bottomlessFor(self.weapon)) {
+        rifle.cancelReload();
+      } else if (self.reload && self.weapon !== onlineReloading) {
         rifle.reload();
       }
       onlineReloading = self.reload ? self.weapon : undefined;
@@ -585,6 +628,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       grenades.setFocalLength(focalLength);
     },
     show(visible) {
+      audible = visible;
       rifle.setVisible(visible && this.alive);
       rocketEffects.setAudible(visible);
       ui.show(visible);
@@ -610,6 +654,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         flock.draw(onlineBirds, camera);
         avatars.update(dt, camera);
         updateEffects(dt, movement);
+        if (now > hudTime) {
+          hudTime = now + 0.23;
+          stats();
+        }
         return;
       }
       if (respawnTime > 0) {
@@ -639,6 +687,13 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         if (bazookaReloadTime === 0) {
           bazookaAmmo = bazooka.capacity;
           stats();
+        }
+      }
+      if (health > 0) {
+        camera.getWorldDirection(lookDirection);
+        const point = buffs.updateBirdwatcher(birds, camera.position, lookDirection, map, now);
+        if (point) {
+          cooAt(point);
         }
       }
       for (const bird of birds) {

@@ -272,7 +272,7 @@ function draw(time) {
   }
   lastSceneDraw = time;
   const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const pace = movementPace(sprint);
+  const pace = movementPace(sprint, game.fleetFeet);
   if (!matchMenu.shopOpen) {
     match.input(side, forward, sprint, yaw, pitch);
   }

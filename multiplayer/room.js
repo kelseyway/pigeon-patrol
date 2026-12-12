@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Euler, MathUtils, Object3D, Raycaster, Sphere, Vector3 } from 'three';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
+import { createBirdBuffs, hasBottomlessMagazine } from '../walkthrough/bird-buffs.js';
 import {
   createGrenadeBody, createGrenadeMotion, grenadeRadius, grenadeRechargeSeconds, grenadeStock, grenadeThrowInterval,
 } from '../walkthrough/grenade-motion.js';
@@ -28,11 +29,11 @@ const weaponRules = weapon => weapon === 'bazooka' ? bazooka : arsenal[weapon];
 const activeSlot = player => player.bazookaEquipped ? player.bazooka : player.primary;
 const slot = weapon => ({ weapon, ammo: weaponRules(weapon).capacity, reloadAt: 0 });
 
-export function createRoom(code, world) {
+export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)) {
   const { collision, roomPhysics, doors, map, spawns } = world;
   const observer = new Object3D();
   const flight = createFlightController(map, observer);
-  const birds = pigeonSpawnSlots(map)
+  const birds = spawnSlots
     .map((slot, number) => {
       const rig = birdModels.bird(number);
       return { ...rig, ...slot, number, position: rig.root.position, velocity: new Vector3() };
@@ -119,6 +120,7 @@ export function createRoom(code, world) {
     equip(player, player.primary.weapon);
     player.fireAt = 0;
     resetBazooka(player);
+    player.buffs.reset();
   }
 
   function startRound() {
@@ -160,6 +162,7 @@ export function createRoom(code, world) {
         spawnPlayer(player);
       } else {
         resetBazooka(player);
+        player.buffs.reset();
       }
     }
   }
@@ -176,6 +179,7 @@ export function createRoom(code, world) {
     for (const player of players.values()) {
       money(player, player.team === team ? 650 : 380);
       player.input = noInput;
+      player.buffs.clearActive();
     }
   }
 
@@ -199,6 +203,7 @@ export function createRoom(code, world) {
     if (!victim.health) {
       victim.deaths++;
       victim.input = noInput;
+      victim.buffs.clearActive();
       if (attacker !== victim) {
         attacker.eliminations++;
         money(attacker, eliminationReward);
@@ -223,6 +228,9 @@ export function createRoom(code, world) {
     }
     if (phase === 'live') {
       player.roundPigeons++;
+    }
+    if (player.health && player.buffs.rewardKill(bird, clock) === 'bottomlessMagazine') {
+      player.primary.reloadAt = 0;
     }
     money(player, birdReward);
     return true;
@@ -335,16 +343,19 @@ export function createRoom(code, world) {
 
   function fire(player) {
     const equipped = activeSlot(player);
+    const bottomless = hasBottomlessMagazine(equipped.weapon, player.buffs.remaining('bottomlessMagazine', clock));
     if ((phase !== 'live' && phase !== 'waiting') || !player.health || player.fireAt > clock
-        || equipped.reloadAt > clock) {
+        || (!bottomless && equipped.reloadAt > clock)) {
       return;
     }
     const weapon = weaponRules(equipped.weapon);
-    if (!equipped.ammo) {
+    if (!bottomless && !equipped.ammo) {
       equipped.reloadAt = clock + weapon.reload;
       return;
     }
-    equipped.ammo--;
+    if (!bottomless) {
+      equipped.ammo--;
+    }
     player.fireAt = clock + weapon.interval;
     aimFrom(player);
     if (weapon === bazooka) {
@@ -412,7 +423,7 @@ export function createRoom(code, world) {
         player.jump = false;
       }
       if (side || ahead) {
-        const speed = movementPace(sprint);
+        const speed = movementPace(sprint, player.buffs.remaining('fleetFeet', clock) > 0);
         const stride = speed * dt / (side && ahead ? Math.SQRT2 : 1);
         walk.walk((Math.cos(player.yaw) * side - Math.sin(player.yaw) * ahead) * stride,
           (-Math.sin(player.yaw) * side - Math.cos(player.yaw) * ahead) * stride, speed);
@@ -464,6 +475,7 @@ export function createRoom(code, world) {
       primaryWeapon: player.primary.weapon, bazookaUnlocked: player.roundPigeons >= bazookaUnlock,
       roundPigeons: player.roundPigeons,
       ammo: equipped.ammo, reload: equipped.reloadAt > clock, health: player.health, credits: player.credits,
+      buffs: player.buffs.snapshot(clock),
       eliminations: player.eliminations, deaths: player.deaths, pigeons: player.pigeons,
       huntScore: player.pigeons + player.pigeonBonus,
       grenades: player.grenades, grenadeRecharge: Math.max(0, Math.ceil(player.grenadeRechargeAt - clock)),
@@ -520,7 +532,7 @@ export function createRoom(code, world) {
       const team = counts[0] <= counts[1] ? 0 : 1;
       const player = {
         id: randomUUID().slice(0, 8), name, team, socket, walk: new WalkingBody(collision, doors, roomPhysics),
-        primary: slot('sidearm'), health: 100, spawn: 0, credits: startingCredits,
+        primary: slot('sidearm'), health: 100, spawn: 0, credits: startingCredits, buffs: createBirdBuffs(),
         eliminations: 0, deaths: 0, pigeons: 0, pigeonBonus: 0,
       };
       players.set(player.id, player);
@@ -569,7 +581,8 @@ export function createRoom(code, world) {
       } else if (message.type === 'reload') {
         const equipped = activeSlot(player);
         const weapon = weaponRules(equipped.weapon);
-        if (equipped.ammo < weapon.capacity && !equipped.reloadAt) {
+        if (equipped.ammo < weapon.capacity && !equipped.reloadAt
+            && !hasBottomlessMagazine(equipped.weapon, player.buffs.remaining('bottomlessMagazine', clock))) {
           equipped.reloadAt = clock + weapon.reload;
         }
       } else if (message.type === 'swapWeapon' && phase === 'live' && player.roundPigeons >= bazookaUnlock) {
@@ -611,6 +624,19 @@ export function createRoom(code, world) {
         }
       }
       roomPhysics.update(dt, away);
+      const coos = new Map();
+      if (phase === 'live' || phase === 'waiting') {
+        for (const player of players.values()) {
+          if (!player.health) {
+            continue;
+          }
+          aimFrom(player);
+          const point = player.buffs.updateBirdwatcher(birds, origin, forward, map, clock);
+          if (point) {
+            coos.set(player.id, JSON.stringify({ type: 'birdwatcherCoo', point: point.toArray() }));
+          }
+        }
+      }
       observer.position.copy(away);
       for (const bird of birds) {
         if (bird.alive) {
@@ -639,11 +665,12 @@ export function createRoom(code, world) {
           detonate(id, body.position, player, true);
         }
       }
-      const frame = ++tickNumber % 2 === 0 || pending.some(event => event.type === 'blast' || event.weapon === 'bazooka');
+      const frame = ++tickNumber % 2 === 0 || coos.size
+        || pending.some(event => event.type === 'blast' || event.weapon === 'bazooka');
       const state = frame ? JSON.stringify(snapshot(false)) : null;
       const packet = state ? birdPacket() : null;
       const events = pending.splice(0).map(event => JSON.stringify(event));
-      for (const { socket } of players.values()) {
+      for (const { id, socket } of players.values()) {
         if (socket.readyState !== 1) {
           continue;
         }
@@ -657,6 +684,9 @@ export function createRoom(code, world) {
         if (state) {
           socket.send(state);
           socket.send(packet, { binary: true });
+        }
+        if (coos.has(id)) {
+          socket.send(coos.get(id));
         }
       }
     },

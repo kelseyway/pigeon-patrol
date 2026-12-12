@@ -156,6 +156,18 @@
 }
 
 .shooter-low-health .shooter-health-fill { background: #e98572; }
+.shooter-buffs {
+  display: grid;
+  gap: 4px;
+  margin: 9px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid #e6bf9b4a;
+  list-style: none;
+  color: var(--shooter-accent);
+  font-size: 11px;
+}
+.shooter-buff { display: flex; justify-content: space-between; gap: 10px; }
+.shooter-buff-time { color: var(--shooter-ink); font-variant-numeric: tabular-nums; }
 .shooter-grenades { padding-top: 10px; font-size: 12px; }
 .shooter-grenade-count { margin-left: 5px; }
 .shooter-grenade-recharge { padding-top: 4px; color: var(--shooter-muted); font-size: 10px; }

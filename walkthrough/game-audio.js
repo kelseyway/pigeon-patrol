@@ -13,17 +13,28 @@ export function createGameSound(seconds, renderSamples, volume = 1) {
     }
     const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * seconds), context.sampleRate);
     renderSamples(buffer.getChannelData(0), context.sampleRate);
-    return (level = volume) => {
+    return (level = volume, pan) => {
       if (context.state !== 'running') {
         return;
       }
       try {
         const source = context.createBufferSource();
         const gain = context.createGain();
+        const stereo = pan === undefined ? null : context.createStereoPanner?.();
         source.buffer = buffer;
         gain.gain.value = level;
-        source.connect(gain).connect(context.destination);
-        source.onended = () => { source.disconnect(); gain.disconnect(); };
+        source.connect(gain);
+        if (stereo) {
+          stereo.pan.value = pan;
+          gain.connect(stereo).connect(context.destination);
+        } else {
+          gain.connect(context.destination);
+        }
+        source.onended = () => {
+          source.disconnect();
+          gain.disconnect();
+          stereo?.disconnect();
+        };
         source.start();
       } catch {
         // A suspended or unavailable audio device must not interrupt the game.
@@ -131,4 +142,19 @@ export function createPigeonHitSound() {
       play(.7 / (1 + distance * .11));
     }
   };
+}
+
+export function createPigeonCooSound() {
+  const play = createGameSound(.47, (samples, rate) => {
+    let phase = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / rate;
+      const note = time < .14 ? time / .12 : (time - .14) / .33;
+      const pitch = (time < .14 ? 355 : 305) + 60 * Math.sin(Math.PI * note) - 55 * note;
+      const envelope = Math.sin(Math.PI * Math.min(1, note)) ** 1.5;
+      phase += 2 * Math.PI * pitch / rate;
+      samples[i] = envelope * (.76 * Math.sin(phase) + .17 * Math.sin(phase * 2) + .07 * Math.sin(phase * 3));
+    }
+  });
+  return (distance, pan) => play(.48 / (1 + (distance / 5) ** 2), pan);
 }

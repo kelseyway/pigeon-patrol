@@ -4,7 +4,13 @@ export function createMatchClient(handlers) {
   let socket;
   let identity;
   let latest;
+  let receivedAt = 0;
   let lastInput = -Infinity;
+
+  function receiveState(state) {
+    receivedAt = performance.now();
+    latest = state;
+  }
 
   function send(message) {
     if (socket?.readyState === WebSocket.OPEN) {
@@ -18,6 +24,10 @@ export function createMatchClient(handlers) {
     get self() { return latest?.players.find(player => player.id === identity?.id); },
     get canMove() { return !latest || latest.phase === 'live' || latest.phase === 'waiting'; },
     get canFire() { return latest?.phase === 'live' || latest?.phase === 'waiting'; },
+    buffRemaining(key) {
+      const seconds = this.self?.buffs?.[key] ?? 0;
+      return Math.max(0, seconds - (performance.now() - receivedAt) / 1000);
+    },
     connect(request) {
       this.disconnect();
       const url = new URL('/match', location.href);
@@ -47,10 +57,10 @@ export function createMatchClient(handlers) {
         const message = JSON.parse(data);
         if (message.type === 'joined') {
           identity = { id: message.id, code: message.code, invite: message.invite };
-          latest = message.state;
+          receiveState(message.state);
           handlers.join(identity, latest);
         } else if (message.type === 'state' && identity) {
-          latest = message;
+          receiveState(message);
           handlers.state(latest);
         } else if (message.type === 'status' || message.type === 'error') {
           handlers.status(message.text, message.type === 'error');
