@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createAlleyPelletEffects, createAlleyPickup } from './alley-shotgun.js';
 import { bazooka, bazookaUnlock } from './bazooka-rules.js';
-import { cooRange, createBirdBuffs, hasBottomlessMagazine } from './bird-buffs.js';
+import { cooRange, createBirdBuffs, createFoodPickups, hasBottomlessMagazine } from './bird-buffs.js';
 import { createBloodEffects } from './blood-effects.js';
 import { createPigeonCallSound, createPigeonCooSound, createPigeonHitSound } from './game-audio.js';
 import { createGrenades } from './grenades.js';
@@ -11,6 +11,7 @@ import { angleUnit, birdStates, birdWords, coordinatesUnit } from './match-rules
 import { applyPigeonPose, createFlightController, createFlightMap, pigeonSpawnSlots } from './pigeon-flight.js';
 import { createPigeonFlock } from './pigeon-model.js';
 import { jackpotBonus, pigeonWingRate, receivePigeonVariant } from './pigeon-variants.js';
+import { eyeHeight } from './physics.js';
 import { createRifle } from './rifle.js';
 import { createRocketEffects } from './rocket-effects.js';
 import { createRocket, createRocketMotion } from './rocket-motion.js';
@@ -23,7 +24,7 @@ const soloCarbine = { ...weaponRules('carbine'), interval: .105, reload: 1.35, s
 const respawnDelay = 3.5;
 const up = new THREE.Vector3(0, 1, 0);
 
-export function createPigeonGame({ scene, camera, collider, metadata, doors, ui, roomPhysics, onRespawn, onWeaponVisual,
+export function createPigeonGame({ scene, camera, collider, metadata, doors, ui, roomPhysics, onRespawn, onWeaponVisual, onFoodPickups,
   map = createFlightMap(collider, metadata, doors), slots = pigeonSpawnSlots(map), flightController }) {
   const rifle = createRifle();
   const pickup = createAlleyPickup(scene);
@@ -34,6 +35,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
   const playRareHit = createPigeonHitSound();
   const playCoo = createPigeonCooSound();
   const buffs = createBirdBuffs();
+  const food = createFoodPickups(map, collider, metadata);
+  const foodFeet = new THREE.Vector3();
+  let publishedFood;
   const playCall = createPigeonCallSound();
   const callPoint = new THREE.Vector3();
   const flight = flightController ?? createFlightController(map, camera, { onCall: (kind, bird) => soundCall(kind, bird.position) });
@@ -435,13 +439,6 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
 
   function killBird(bird, direction, explosive = false) {
     kills++;
-    if (health > 0 && buffs.rewardKill(bird, now) === 'bottomlessMagazine') {
-      loadout.primary.reloadAt = 0;
-      if (loadout.shotgun) loadout.shotgun.reloadAt = 0;
-      if (!loadout.bazookaEquipped) {
-        rifle.cancelReload();
-      }
-    }
     if (bird.jackpot) {
       bonusPoints += jackpotBonus;
       ui.jackpot(jackpotBonus);
@@ -574,6 +571,24 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
     rocketEffects.clear();
   }
 
+  function publishFood(samples, force = false) {
+    if (!onFoodPickups) return;
+    const signature = JSON.stringify(samples);
+    if (force || signature !== publishedFood) {
+      publishedFood = signature;
+      onFoodPickups(samples);
+    }
+  }
+
+  function collectFood(key) {
+    buffs.grant(key, now);
+    if (key === 'bottomlessMagazine') {
+      loadout.primary.reloadAt = 0;
+      if (loadout.shotgun) loadout.shotgun.reloadAt = 0;
+      if (!loadout.bazookaEquipped) rifle.cancelReload();
+    }
+  }
+
   function reset() {
     loadout.primary = weaponSlot('carbine');
     loadout.bazooka = weaponSlot('bazooka');
@@ -586,12 +601,14 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
     respawnTime = 0;
     kills = 0;
     bonusPoints = 0;
-    buffs.reset();
+    buffs.clearActive();
     jackpotGlints.clear();
     ui.clearJackpot();
     ui.clearShotgunCollected();
     shooting = false;
     cooldown = now = hudTime = 0;
+    food.reset(now);
+    publishFood(network ? network.state?.foodPickups ?? [] : food.snapshot(), true);
     trace.visible = false;
     pelletEffects.reset();
     blood.reset();
@@ -664,7 +681,13 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
     get alive() { return network ? Boolean(network.self?.health) : health > 0; },
     get fleetFeet() { return buffRemaining('fleetFeet') > 0; },
     setMatch(client) {
+      const disconnected = network && !client;
       network = client;
+      if (disconnected) {
+        buffs.clearActive();
+        food.reset(now);
+      }
+      publishFood(client ? client.state?.foodPickups ?? [] : food.snapshot(), true);
       onlineBirds = [];
       onlineAlive = 0;
       onlineReloading = undefined;
@@ -684,6 +707,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
       updatePickup();
     },
     receiveMatch(state, resetWorld) {
+      publishFood(state.foodPickups ?? [], resetWorld);
       if (resetWorld) {
         jackpotGlints.clear();
         onlineBirds = [];
@@ -756,7 +780,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
       }
     },
     refreshTargets() { stats(); },
-    update(dt, movement, feetY) {
+    update(dt, movement, feetY, grounded = true) {
       now += dt;
       cooldown = Math.max(0, cooldown - dt);
       updatePickup();
@@ -801,6 +825,12 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
         completeWeaponReload(slot, now);
       }
       if (hasReload && !activeWeaponSlot(loadout).reloadAt) stats();
+      const foodRespawned = food.respawn(now);
+      foodFeet.copy(camera.position);
+      foodFeet.y = feetY ?? camera.position.y - eyeHeight;
+      const foodClaimed = audible && health > 0 && food.claim(foodFeet, grounded, now, collectFood);
+      if (foodRespawned || foodClaimed) publishFood(food.snapshot());
+      if (foodClaimed) stats();
       if (health > 0) {
         camera.getWorldDirection(lookDirection);
         const point = buffs.updateBirdwatcher(birds, camera.position, lookDirection, map, now);

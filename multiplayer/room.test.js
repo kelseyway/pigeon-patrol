@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createBirdBuffs } from '../walkthrough/bird-buffs.js';
+import { createFoodPickups } from '../walkthrough/bird-buffs.js';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
@@ -213,9 +213,7 @@ test('the room owns the single live-round pickup, independent weapon slots, and 
   const state = (peer = amber) => peer.messages.findLast(message => message.type === 'state');
   const self = () => state().players.find(player => player.id === shooter.id);
   const act = (type, rest = {}, player = shooter) => room.action(player, { type, ...rest });
-  let clock = 0;
   const step = (seconds = 0) => {
-    clock += seconds;
     room.tick(seconds);
     room.tick(0);
   };
@@ -290,7 +288,15 @@ test('the room owns the single live-round pickup, independent weapon slots, and 
     assert.equal(self().ammo, alleyShotgun.capacity);
 
     shooter.shotgun.ammo = 0;
-    shooter.buffs.rewardKill({ breed: 'lookout' }, clock);
+    const { position: [x, y, z] } = state().foodPickups.find(pickup => pickup.key === 'bottomlessMagazine');
+    observer.walk.place(x, y - .5, z);
+    step();
+    assert.deepEqual(state().players.find(player => player.id === observer.id).buffs, {});
+    assert(state().foodPickups.some(pickup => pickup.key === 'bottomlessMagazine'));
+    shooter.walk.place(x, y - .5, z);
+    step();
+    assert.equal(self().buffs.bottomlessMagazine, 8);
+    near(shooter);
     act('reload');
     act('fire', { yaw: 0, pitch: .2 });
     step();
@@ -345,6 +351,36 @@ function decodeBirds(packet) {
   });
 }
 
+test('seeded food placement uses supported walking routes on both office floors', async () => {
+  const { map, collision, metadata } = await openOffice();
+  const locations = new Set();
+  const keys = ['fleetFeet', 'bottomlessMagazine', 'birdwatcher'];
+  for (let seed = 0; seed < 12; seed++) {
+    const food = createFoodPickups(map, collision, metadata, seeded(232 + 7919 * seed));
+    food.reset(0);
+    const samples = food.snapshot();
+    assert.deepEqual(samples.map(sample => sample.key), keys);
+    assert.equal(new Set(samples.map(({ position }) => position[1] > 1)).size, 2);
+    for (const { key, id, position } of samples) {
+      const center = new Vector3(...position);
+      const floor = center.y > 1 ? map.upper : 0;
+      assert(Math.abs(center.y - floor - .5) < .09);
+      assert(map.spawnClear(center, .22));
+      assert(food.claim(center.clone().setY(center.y - .5), true, 0, collected => assert.equal(collected, key)));
+      locations.add(position.join(','));
+      assert(food.snapshot().every(sample => sample.id !== id));
+    }
+    assert.equal(food.respawn(5.99), false);
+    assert.equal(food.respawn(9), true);
+    assert.equal(food.snapshot().length, 3);
+    for (const [i, { id, position }] of food.snapshot().entries()) {
+      assert.notEqual(id, samples[i].id);
+      assert.notDeepEqual(position, samples[i].position);
+    }
+  }
+  assert(locations.size >= 20);
+});
+
 test('seeded office rounds place three compact jackpot flocks across both floors', async () => {
   const { map, roomPhysics } = await openOffice();
   try {
@@ -398,10 +434,6 @@ test('seeded office rounds place three compact jackpot flocks across both floors
         assert(buskers[0].phase > pausedPhase);
         observer.position.set(0, -40, 0);
       }
-      const buffs = createBirdBuffs();
-      for (const [breed, key] of [['sprinter', 'fleetFeet'], ['lookout', 'bottomlessMagazine']]) {
-        assert.equal(buffs.rewardKill(birds.find(bird => bird.alive && bird.breed === breed), now), key);
-      }
       assert.equal(birds.length, slots.length);
       assert(birds.every((bird, number) => bird.startZone === slots[number].startZone));
       const specialists = birds.filter(bird => ['sprinter', 'lookout', 'busker'].includes(bird.breed))
@@ -444,10 +476,6 @@ test('seeded office rounds place three compact jackpot flocks across both floors
         const entrance = map.ground.encounters(zone).find(({ entry }) =>
           members.every(bird => map.sees(entry, bird.position)));
         assert(entrance, 'Flock should be visible on entering ' + zone.name);
-        const watcher = createBirdBuffs();
-        const heading = members[0].position.clone().sub(entrance.entry).normalize();
-        watcher.updateBirdwatcher(members, entrance.entry, heading, map, now);
-        assert.equal(watcher.remaining('birdwatcher', now), 15);
       }
       for (const bird of birds.filter(bird => bird.breed !== 'loafer')) {
         assert(!bird.jackpot && bird.flockId === 0);

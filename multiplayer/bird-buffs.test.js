@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BoxGeometry, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
 import { createRoom } from './room.js';
+import { createFoodPickups } from '../walkthrough/bird-buffs.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import { createMatchClient } from '../walkthrough/match-client.js';
 import { angleUnit, arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
@@ -59,7 +60,8 @@ function fixture(t, birds, withWall = false) {
   };
   flight.update = () => {};
   flight.scare = () => {};
-  return { slots, collision, map, flight, flightController: flight, doors: [], roomPhysics: {
+  const metadata = { routes: { level_1_test: [[-10, -5, 0], [2, -5, 0]] } };
+  return { slots, collision, map, metadata, flight, flightController: flight, doors: [], roomPhysics: {
     reset() {}, update() {}, dispose() {}, takeNetworkState() {}, explode() {}, shoot() {}, blocksMovement() {}, impact() {},
   }, spawns: [new Vector3(0, 0, 5), new Vector3(-22, 0, 5)].map(position => ({ position, yaw: 0 })) };
 }
@@ -79,6 +81,11 @@ function startRoom(t, birds, withWall) {
       player, messages,
       state: () => messages.findLast(message => message.type === 'state'),
       current() { return this.state().players.find(entry => entry.id === player.id); },
+      food(key) { return this.state().foodPickups.find(item => item.key === key); },
+      approach(key) {
+        const [x, y, z] = this.food(key).position;
+        player.walk.place(x, y - .5, z);
+      },
       action: (type, fields = {}) => room.action(player, { type, ...fields }),
       leave: () => room.remove(player),
     };
@@ -95,11 +102,16 @@ function startRoom(t, birds, withWall) {
   return { amber, blue, add, step };
 }
 
-test('Sprinter kills refresh one Fleet Feet multiplier for walking and sprinting', t => {
+test('Fleet Feet food refreshes one multiplier for walking and sprinting', t => {
   const { amber, blue, step } = startRoom(t, [['sprinter', 0, 0], ['sprinter', 8, 0]]);
   amber.action('fire', { yaw: 0, pitch: 0 });
   step(0);
+  assert.deepEqual(amber.current().buffs, {});
+  const original = amber.food('fleetFeet');
+  amber.approach('fleetFeet');
+  step(0);
   assert.equal(amber.current().buffs.fleetFeet, 12);
+  assert.equal(amber.food('fleetFeet'), undefined);
   assert.deepEqual(blue.current().buffs, {});
 
   function checkPace(peer, sprint, boosted) {
@@ -112,21 +124,30 @@ test('Sprinter kills refresh one Fleet Feet multiplier for walking and sprinting
 
   checkPace(amber, false, true);
   checkPace(blue, true, false);
-  step(1);
+  step(5);
+  assert.equal(amber.food('fleetFeet'), undefined);
+  step(2.5);
+  const respawned = amber.food('fleetFeet');
+  assert.notEqual(respawned.id, original.id);
+  assert.notDeepEqual(respawned.position, original.position);
   amber.player.walk.place(8, 0, 5);
   amber.action('fire', { yaw: 0, pitch: 0 });
+  step(0);
+  assert(amber.current().buffs.fleetFeet < 5);
+  amber.approach('fleetFeet');
   step(0);
   assert.equal(amber.current().buffs.fleetFeet, 12);
   assert.equal(amber.current().roundPigeons, 2);
   assert.equal(amber.current().huntScore, 2);
   assert.equal(amber.current().credits, 950);
   checkPace(amber, true, true);
+  amber.player.walk.place(8, 0, 5);
   step(12);
-  assert.deepEqual(amber.current().buffs, {});
+  assert.equal(amber.current().buffs.fleetFeet, undefined);
   checkPace(amber, false, false);
 });
 
-test('Lookout reward fires an empty primary without reload and leaves bazooka ammo and reload intact', t => {
+test('Bottomless Magazine fires an empty primary without reload and leaves bazooka ammo and reload intact', t => {
   const { amber, step } = startRoom(t, [['lookout', 0, 0]]);
   amber.player.primary.ammo = 1;
   amber.action('fire', { yaw: 0, pitch: 0 });
@@ -134,6 +155,9 @@ test('Lookout reward fires an empty primary without reload and leaves bazooka am
   assert.equal(amber.current().huntScore, 1);
   assert.equal(amber.current().roundPigeons, 1);
   assert.equal(amber.current().ammo, 0);
+  assert.deepEqual(amber.current().buffs, {});
+  amber.approach('bottomlessMagazine');
+  step(0);
   assert.equal(amber.current().buffs.bottomlessMagazine, 8);
 
   const fires = () => amber.messages.filter(message => message.type === 'fire').length;
@@ -169,7 +193,7 @@ test('Lookout reward fires an empty primary without reload and leaves bazooka am
   assert.equal(amber.current().ammo, arsenal.sidearm.capacity);
 });
 
-test('a Lookout killed by a rocket cancels a primary reload without filling its magazine', t => {
+test('Bottomless Magazine cancels an offhand primary reload without filling it', t => {
   const { amber, step } = startRoom(t, [['lookout', 0, 0]]);
   amber.player.primary.ammo = 3;
   amber.action('reload');
@@ -179,6 +203,9 @@ test('a Lookout killed by a rocket cancels a primary reload without filling its 
   amber.action('swapWeapon');
   amber.action('fire', { yaw: 0, pitch: 0 });
   step(.3);
+  assert.deepEqual(amber.current().buffs, {});
+  amber.approach('bottomlessMagazine');
+  step(0);
   assert.equal(amber.current().buffs.bottomlessMagazine, 8);
   assert.equal(amber.current().ammo, 0);
   amber.action('swapWeapon');
@@ -187,67 +214,84 @@ test('a Lookout killed by a rocket cancels a primary reload without filling its 
   assert.equal(amber.current().reload, false);
 });
 
-test('Birdwatcher grants on sight or proximity, sends private spaced cues with clear paths, and resets each round', t => {
-  const { amber, blue, step } = startRoom(t, [
+test('Birdwatcher food sends private spaced cues with clear paths and resets each round', t => {
+  const { amber, blue, add, step } = startRoom(t, [
     ['loafer', 0, 0, 'meeting'], ['loafer', 4, 6, 'meeting'], ['loafer', -6, 5, 'meeting'], ['loafer', 7, 5, 'across-wall'],
   ], true);
   const coos = peer => peer.messages.filter(message => message.type === 'birdwatcherCoo').map(event => event.point);
+  assert.deepEqual(amber.current().buffs, {});
+  assert.deepEqual(coos(amber), []);
+  amber.approach('birdwatcher');
+  blue.approach('birdwatcher');
+  step(0);
   assert.equal(amber.current().buffs.birdwatcher, 15);
   assert.equal(amber.current().huntScore, 0);
   assert.equal(amber.current().credits, 800);
   assert.deepEqual(blue.current().buffs, {});
-  assert.deepEqual(coos(amber), [[4, eyeHeight, 6]]);
+  assert.deepEqual(coos(amber), [[-6, eyeHeight, 5]]);
+  assert.deepEqual(coos(blue), []);
+  const late = add('Late');
+  assert.deepEqual(late.messages[0].state.foodPickups, amber.state().foodPickups);
+  amber.player.walk.place(0, 0, 5);
   step(.4);
   assert.equal(coos(amber).length, 1);
   step(.41);
-  assert.deepEqual(coos(amber), [[4, eyeHeight, 6], [-6, eyeHeight, 5]]);
-  assert.deepEqual(coos(blue), []);
-
+  assert.deepEqual(coos(amber), [[-6, eyeHeight, 5], [4, eyeHeight, 6]]);
   step(15);
-  amber.player.walk.place(5.5, 0, 5);
-  amber.action('input', { yaw: -Math.PI / 2 });
-  step(.2);
   assert.deepEqual(amber.current().buffs, {});
   assert.equal(coos(amber).length, 2);
-  amber.player.walk.place(0, 0, 2);
-  blue.player.walk.place(0, 0, 2);
-  for (const peer of [amber, blue]) {
-    peer.action('input', { yaw: Math.PI });
-  }
-  step(.2);
-  assert.deepEqual(amber.current().buffs, {});
-  assert.equal(blue.current().buffs.birdwatcher, 15);
-  assert.equal(coos(blue).length, 1);
-  assert(new Vector3(...coos(blue)[0]).distanceTo(new Vector3(0, eyeHeight, 0)) < .2);
 
+  late.leave();
   blue.player.health = 0;
   step(0);
   assert.equal(amber.state().phase, 'results');
+  assert.deepEqual(amber.state().foodPickups, []);
   assert.deepEqual(blue.current().buffs, {});
   step(resultsSeconds + .01);
   assert.equal(amber.state().phase, 'buy');
+  assert.deepEqual(amber.state().foodPickups, []);
   assert.deepEqual(amber.current().buffs, {});
+  amber.player.walk.place(0, 0, -5);
   step(buySeconds + .01);
+  assert.equal(amber.state().foodPickups.length, 3);
+  amber.approach('birdwatcher');
+  step(0);
   assert.equal(amber.current().buffs.birdwatcher, 15);
-});
-
-test('returning to the waiting phase clears active buffs without rediscovering the same flock', t => {
-  const { amber, blue, add, step } = startRoom(t, [['loafer', 0, 0, 'meeting']]);
-  assert.equal(amber.current().buffs.birdwatcher, 15);
-
+  amber.player.walk.place(0, 0, -5);
   blue.leave();
-  step(.2);
+  step(0);
   assert.equal(amber.state().phase, 'waiting');
   assert.deepEqual(amber.current().buffs, {});
-
-  add('Blue');
-  step(0);
-  step(buySeconds + .01);
-  assert.equal(amber.state().phase, 'live');
-  assert.equal(amber.current().buffs.birdwatcher, 15);
+  assert.equal(amber.state().foodPickups.length, 3);
 });
 
-test('a shotgun pellet can earn Bottomless Magazine and a rocket cancels an offhand shotgun reload', t => {
+test('food requires ground support, the same floor, proximity and a clear segment', t => {
+  const { collision, map, metadata } = fixture(t, [], true);
+  const upperFloor = collision.children[0].clone();
+  upperFloor.position.y += map.upper;
+  collision.add(upperFloor);
+  collision.updateMatrixWorld(true);
+  const food = createFoodPickups(map, collision, metadata, () => .5);
+  food.reset(0);
+  const { position: [x, , z] } = food.snapshot().find(sample => sample.key === 'fleetFeet');
+  const collected = [];
+  const collect = key => collected.push(key);
+  assert.equal(food.claim(new Vector3(x, 0, z), false, 0, collect), false);
+  assert.equal(food.claim(new Vector3(x, map.upper, z), true, 0, collect), false);
+  assert.equal(food.claim(new Vector3(x, 0, z + 1), true, 0, collect), false);
+  const wall = collision.children[1];
+  wall.rotation.y = Math.PI / 2;
+  wall.position.set(x, 1.5, z + .25);
+  wall.updateMatrixWorld();
+  const feet = new Vector3(x, 0, z + .5);
+  assert.equal(food.claim(feet, true, 0, collect), false);
+  wall.position.x += 3;
+  wall.updateMatrixWorld();
+  assert.equal(food.claim(feet, true, 0, collect), true);
+  assert.deepEqual(collected, ['fleetFeet']);
+});
+
+test('Bottomless Magazine works on an empty shotgun and cancels its offhand reload', t => {
   const x = alleyPickupPosition.x;
   const { amber, step } = startRoom(t, [['lookout', x, -60]]);
   const atPickup = () => amber.player.walk.place(x, 0, alleyPickupPosition.z - 1.5);
@@ -255,6 +299,9 @@ test('a shotgun pellet can earn Bottomless Magazine and a rocket cancels an offh
   amber.action('pickupShotgun', { yaw: Math.PI, pitch: -.35 });
   amber.player.shotgun.ammo = 1;
   amber.action('fire', { yaw: Math.PI, pitch: 0 });
+  step(0);
+  assert.deepEqual(amber.current().buffs, {});
+  amber.approach('bottomlessMagazine');
   step(0);
   assert.equal(amber.current().buffs.bottomlessMagazine, 8);
   assert.equal(amber.current().roundPigeons, 1);
@@ -269,6 +316,8 @@ test('a shotgun pellet can earn Bottomless Magazine and a rocket cancels an offh
   step(.27);
   assert(amber.messages.some(message => message.type === 'blast'
     && message.pigeonHits.some(point => new Vector3(...point).distanceTo(target) < .25)));
+  amber.approach('bottomlessMagazine');
+  step(0);
   assert.equal(amber.current().weapon, 'bazooka');
   assert.equal(amber.current().ammo, 0);
   amber.action('swapWeapon');
@@ -317,13 +366,21 @@ test('solo buffs update the real HUD and weapon path and clear on reset', t => {
   const document = stubDocument(t);
   const pans = recordPans(t);
   const world = fixture(t, [
-    ['lookout', 0, 0], ['sprinter', 8, 0], ['loafer', 8, -4, 'meeting'], ['loafer', 12, 7, 'meeting'],
+    ['lookout', 0, 0], ['sprinter', 8, 0], ['loafer', 8, -4, 'meeting'], ['loafer', 7, 7, 'meeting'],
   ]);
   const camera = new PerspectiveCamera();
   camera.position.set(0, eyeHeight, 5);
   const ui = createShooterUI();
   t.mock.method(ui, 'hit', () => {});
-  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene: new Scene(), ui });
+  const snapshots = [];
+  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene: new Scene(), ui,
+    onFoodPickups: samples => snapshots.push(samples) });
+  function approach(key) {
+    const [x, y, z] = snapshots.at(-1).find(sample => sample.key === key).position;
+    camera.position.set(x, y - .5 + eyeHeight, z);
+    game.update(0, 0, y - .5, true);
+    assert(snapshots.at(-1).every(sample => sample.key !== key));
+  }
   game.show(true);
   const shot = () => {
     game.setShooting(true);
@@ -343,6 +400,9 @@ test('solo buffs update the real HUD and weapon path and clear on reset', t => {
   }
   camera.rotation.x = 0;
   shot();
+  assert.equal(magazine.textContent, '00');
+  assert.deepEqual(active(), []);
+  approach('bottomlessMagazine');
   assert.equal(magazine.textContent, '∞');
   assert.deepEqual(active(), ['Bottomless Magazine 8s']);
   game.update(.11, 0);
@@ -350,12 +410,16 @@ test('solo buffs update the real HUD and weapon path and clear on reset', t => {
   camera.position.x = 8;
   shot();
   assert.equal(find('shooter-score').textContent, 'Hunt score · 2');
+  assert.equal(game.fleetFeet, false);
+  approach('fleetFeet');
   assert.equal(game.fleetFeet, true);
+  approach('birdwatcher');
 
   game.update(.25, 0);
   assert.deepEqual(active(), ['Fleet Feet 12s', 'Bottomless Magazine 8s', 'Birdwatcher 15s']);
   assert.equal(pans.length, 1);
-  assert(Math.abs(pans[0].value - 4 / Math.sqrt(20)) < 1e-8);
+  assert(pans[0].value > 0);
+  camera.position.z += 2;
   game.update(8, 0);
   assert.equal(magazine.textContent, '00');
   assert.deepEqual(active(), ['Fleet Feet 4s', 'Birdwatcher 7s']);
@@ -365,6 +429,20 @@ test('solo buffs update the real HUD and weapon path and clear on reset', t => {
   assert.deepEqual(active(), []);
   assert.equal(game.fleetFeet, false);
   assert.equal(magazine.textContent, '30');
+  assert.equal(snapshots.at(-1).length, 3);
+  const online = [{ id: 1, key: 'fleetFeet', position: [9, .5, 5] }];
+  const client = { identity: { id: 'self' }, self: { weapon: 'sidearm', health: 100 },
+    canFire: true, buffRemaining: () => 0, state: { foodPickups: online } };
+  game.setMatch(client);
+  assert.deepEqual(snapshots.at(-1), online);
+  const frame = { ...client.state, players: [] };
+  const count = snapshots.length;
+  game.receiveMatch(frame, false);
+  assert.equal(snapshots.length, count);
+  game.receiveMatch({ ...frame, foodPickups: [] }, false);
+  assert.deepEqual(snapshots.at(-1), []);
+  game.setMatch();
+  assert.equal(snapshots.at(-1).length, 3);
 });
 
 test('solo pickup reaches the HUD and viewmodel with pump, spread, independent reload, and round reset', t => {
@@ -377,7 +455,9 @@ test('solo pickup reaches the HUD and viewmodel with pump, spread, independent r
   const scene = new Scene();
   const ui = createShooterUI();
   t.mock.method(ui, 'hurt', () => {});
-  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene, ui });
+  let food;
+  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene, ui,
+    onFoodPickups: samples => { food = samples; } });
   game.show(true);
   t.after(() => game.reset());
   const pickup = scene.getObjectByName('Alley shotgun pickup');
@@ -441,6 +521,10 @@ test('solo pickup reaches the HUD and viewmodel with pump, spread, independent r
   }
   camera.rotation.set(0, Math.PI, 0, 'YXZ');
   shot();
+  assert.equal(magazine.textContent, '00');
+  const [foodX, foodY, foodZ] = food.find(sample => sample.key === 'bottomlessMagazine').position;
+  camera.position.set(foodX, foodY - .5 + eyeHeight, foodZ);
+  game.update(0, 0, foodY - .5, true);
   assert.equal(magazine.textContent, '∞');
   assert.equal(find('shooter-score').textContent, 'Hunt score · 1');
   game.update(alleyShotgun.interval + .001);

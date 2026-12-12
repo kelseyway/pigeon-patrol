@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Euler, MathUtils, Object3D, Raycaster, Sphere, Vector3 } from 'three';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
-import { createBirdBuffs, hasBottomlessMagazine } from '../walkthrough/bird-buffs.js';
+import { createBirdBuffs, createFoodPickups, hasBottomlessMagazine } from '../walkthrough/bird-buffs.js';
 import {
   createGrenadeBody, createGrenadeMotion, grenadeRadius, grenadeRechargeSeconds, grenadeStock, grenadeThrowInterval,
 } from '../walkthrough/grenade-motion.js';
@@ -32,6 +32,7 @@ const money = (player, value) => { player.credits = Math.min(maxCredits, player.
 
 export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)) {
   const { collision, roomPhysics, doors, map, spawns } = world;
+  const food = createFoodPickups(map, collision, world.metadata);
   const canReachPickup = createAlleyPickupCheck(collision);
   const castPellets = createPelletPattern();
   const observer = new Object3D();
@@ -139,12 +140,13 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     roomPhysics.reset();
     resetDoors();
     resetBirds();
+    food.reset(clock);
     for (const player of players.values()) {
       if (player.health <= 0) {
         equip(player, 'sidearm');
       }
       spawnPlayer(player);
-      player.buffs.reset();
+      player.buffs.clearActive();
     }
   }
 
@@ -158,6 +160,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
 
   function wait() {
     phase = 'waiting';
+    food.reset(clock);
     winner = null;
     reason = '';
     timer = 0;
@@ -233,12 +236,6 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     }
     if (phase === 'live') {
       player.roundPigeons++;
-    }
-    if (player.health && player.buffs.rewardKill(bird, clock) === 'bottomlessMagazine') {
-      player.primary.reloadAt = 0;
-      if (player.shotgun) {
-        player.shotgun.reloadAt = 0;
-      }
     }
     money(player, birdReward);
     return true;
@@ -515,6 +512,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       type: 'state', round, phase, scores, winner, reason, epoch: worldEpoch,
       seconds: Math.max(0, Math.ceil(timer - clock)),
       alleyShotgunAvailable: shotgunAvailable(),
+      foodPickups: phase === 'live' || phase === 'waiting' ? food.snapshot() : [],
       players: [...players.values()].map(playerData),
       doors: doors.map(door => +door.angle.toFixed(4)),
       grenades: [...grenades].map(([id, { body }]) =>
@@ -525,6 +523,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
   }
 
   resetBirds();
+  food.reset(clock);
   return {
     code,
     get size() { return players.size; },
@@ -637,11 +636,21 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       }
       roomPhysics.update(dt, away);
       const coos = new Map();
+      let foodChanged = false;
       if (phase === 'live' || phase === 'waiting') {
+        foodChanged = food.respawn(clock);
         for (const player of players.values()) {
           if (!player.health) {
             continue;
           }
+          const claimed = food.claim(player.walk.feet, player.walk.grounded, clock, key => {
+            player.buffs.grant(key, clock);
+            if (key === 'bottomlessMagazine') {
+              player.primary.reloadAt = 0;
+              if (player.shotgun) player.shotgun.reloadAt = 0;
+            }
+          });
+          foodChanged ||= claimed;
           aimFrom(player);
           const point = player.buffs.updateBirdwatcher(birds, origin, forward, map, clock);
           if (point) {
@@ -678,7 +687,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
           detonate(id, body.position, player, true);
         }
       }
-      const frame = ++tickNumber % 2 === 0 || coos.size
+      const frame = ++tickNumber % 2 === 0 || foodChanged || coos.size
         || pending.some(event => event.type === 'blast' || event.type === 'pickupShotgun' || event.weapon === 'bazooka');
       const state = frame ? JSON.stringify(snapshot(false)) : null;
       const packet = state ? birdPacket() : null;
