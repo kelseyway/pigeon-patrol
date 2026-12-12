@@ -19,7 +19,7 @@ export const arsenal = Object.freeze({
     damage: 16, spread: .062, range: 17, pellets: 7, detail: '6 shells · wide spread up close' },
 });
 
-export const movementPace = (sprint, fleetFeet = false) => (sprint ? 4.1 : 2.75) * (fleetFeet ? 1.25 : 1);
+export const movementPace = (sprint, fleetFeet = false) => (sprint ? 4.4 : 2.75) * (fleetFeet ? 1.25 : 1);
 
 // Nine pose values, state, flags (including breed), and a 16-bit flock ID.
 export const birdWords = 12;

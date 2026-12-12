@@ -587,15 +587,15 @@ test('the multiplayer client predicts with only its authoritative buff time and 
   socket.message({ type: 'joined', id: 'self', state: { phase: 'live', players: [
     { id: 'other', buffs: { fleetFeet: 10 } }, { id: 'self', buffs: { fleetFeet: 1.2 } },
   ] } });
-  assert.equal(speed(), 5.125);
+  assert.equal(speed(), 5.5);
   now.mock.mockImplementation(() => 3900);
   assert(Math.abs(client.buffRemaining('fleetFeet') - .3) < 1e-8);
   now.mock.mockImplementation(() => 4201);
-  assert.equal(speed(), 4.1);
+  assert.equal(speed(), 4.4);
   socket.message({ type: 'state', phase: 'live', players: [{ id: 'self', buffs: { fleetFeet: 12 } }] });
-  assert.equal(speed(), 5.125);
+  assert.equal(speed(), 5.5);
   socket.message({ type: 'state', phase: 'buy', players: [{ id: 'self', buffs: {} }] });
-  assert.equal(speed(), 4.1);
+  assert.equal(speed(), 4.4);
   client.disconnect();
   assert.equal(client.buffRemaining('fleetFeet'), 0);
 });
