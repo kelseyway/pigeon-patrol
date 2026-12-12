@@ -1,0 +1,198 @@
+.shooter-ui {
+  --shooter-ink: #fbf5eb;
+  --shooter-muted: #e3d4c4;
+  --shooter-accent: #efc39c;
+  --shooter-panel: #211b17ee;
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  color: var(--shooter-ink);
+  pointer-events: none;
+}
+
+.shooter-reticle {
+  --ticks: #fff7ed;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 23px;
+  height: 23px;
+  transform: translate(-50%, -50%);
+  background:
+    radial-gradient(circle, var(--ticks) 0 1px, transparent 1.45px),
+    linear-gradient(var(--ticks), var(--ticks)) center top / 1px 6px no-repeat,
+    linear-gradient(var(--ticks), var(--ticks)) center bottom / 1px 6px no-repeat,
+    linear-gradient(var(--ticks), var(--ticks)) left center / 6px 1px no-repeat,
+    linear-gradient(var(--ticks), var(--ticks)) right center / 6px 1px no-repeat;
+  filter: drop-shadow(0 0 2px #15100c) drop-shadow(0 0 1px #15100c);
+}
+
+.shooter-hit {
+  --ticks: #ffad87;
+}
+
+.shooter-hit::after {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--ticks);
+  transform: rotate(45deg);
+  content: '';
+}
+
+.shooter-objective, .shooter-weapon {
+  position: absolute;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  padding: 12px 15px;
+  border: 1px solid #e6bf9b4a;
+  border-radius: 5px;
+  background: var(--shooter-panel);
+  box-shadow: 0 4px 18px #100b0852;
+}
+
+.shooter-objective {
+  left: max(22px, env(safe-area-inset-left));
+  min-width: 166px;
+}
+
+.shooter-weapon {
+  right: max(22px, env(safe-area-inset-right));
+  min-width: 165px;
+  text-align: right;
+}
+
+.shooter-ui p { margin: 0; }
+
+.shooter-label {
+  color: var(--shooter-accent);
+  font-size: 10px;
+  font-weight: 730;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+
+.shooter-count {
+  padding-top: 5px;
+  font-size: 14px;
+  font-weight: 660;
+}
+
+.shooter-tally, .shooter-controls {
+  padding-top: 4px;
+  color: var(--shooter-muted);
+  font-size: 11px;
+}
+
+.shooter-next {
+  max-width: 235px;
+  padding-top: 7px;
+  color: var(--shooter-accent);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.shooter-ammunition {
+  padding-top: 2px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shooter-magazine {
+  font: 650 29px/1 ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: -.045em;
+}
+
+.shooter-separator, .shooter-reserve {
+  color: var(--shooter-muted);
+  font-size: 14px;
+}
+
+.shooter-reserve-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.shooter-low-ammo .shooter-magazine, .shooter-weapon-status { color: var(--shooter-accent); }
+.shooter-weapon-status { min-height: 14px; font-size: 11px; font-weight: 700; }
+.shooter-key { margin-inline: 1px; }
+
+.shooter-health-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding-top: 12px;
+}
+
+.shooter-health-value, .shooter-grenade-count {
+  font: 650 12px/1.3 ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.shooter-health-bar {
+  height: 5px;
+  margin-top: 5px;
+  background: #ffffff1f;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.shooter-health-fill {
+  display: block;
+  height: 100%;
+  background: #b4cc9a;
+  transform-origin: left;
+  transition: transform 180ms ease-out;
+}
+
+.shooter-low-health .shooter-health-fill { background: #e98572; }
+.shooter-grenades { padding-top: 10px; font-size: 12px; }
+.shooter-grenade-count { margin-left: 5px; }
+.shooter-grenade-recharge { padding-top: 4px; color: var(--shooter-muted); font-size: 10px; }
+
+.shooter-damage {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse, transparent 28%, #9d1d10b3 100%);
+}
+
+.shooter-death {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 18px 24px;
+  border: 1px solid #e9857266;
+  border-radius: 5px;
+  background: var(--shooter-panel);
+  text-align: center;
+}
+
+.shooter-death strong { display: block; font-size: 21px; }
+.shooter-death span { display: block; margin-top: 7px; font-size: 13px; color: var(--shooter-muted); }
+
+@media (max-width: 500px) {
+  .shooter-objective, .shooter-weapon {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    min-width: 0;
+    max-width: calc(50% - 20px);
+    padding: 8px 10px;
+  }
+  .shooter-objective { left: max(12px, env(safe-area-inset-left)); }
+  .shooter-weapon { right: max(12px, env(safe-area-inset-right)); }
+  .shooter-count { font-size: 12px; }
+  .shooter-magazine { font-size: 24px; }
+  .shooter-controls { font-size: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shooter-hit::after { display: none; }
+  .shooter-health-fill { transition: none; }
+}

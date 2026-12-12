@@ -1,0 +1,578 @@
+import { randomUUID } from 'node:crypto';
+import { Euler, MathUtils, Object3D, Raycaster, Sphere, Vector3 } from 'three';
+import {
+  createGrenadeBody, createGrenadeMotion, grenadeRadius, grenadeRechargeSeconds, grenadeStock, grenadeThrowInterval,
+} from '../walkthrough/grenade-motion.js';
+import { createFlightController } from '../walkthrough/pigeon-flight.js';
+import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
+import { eyeHeight, stepDoors, WalkingBody } from '../walkthrough/physics.js';
+import {
+  angleUnit, arsenal, birdReward, birdStates, birdWords, buySeconds, coordinatesUnit,
+  eliminationReward, maxCredits, movementPace, playerLimit, resultsSeconds, roundSeconds, startingCredits,
+} from '../walkthrough/match-rules.js';
+
+const up = new Vector3(0, 1, 0);
+const playerHitZones = [[1.58, .16], [1.31, .245], [1.06, .27], [.76, .20], [.39, .16]];
+const away = new Vector3(0, -40, 0);
+const tau = Math.PI * 2;
+const aimActions = new Set(['input', 'fire', 'throw', 'door']);
+const noInput = { side: 0, forward: 0, sprint: false };
+const birdModels = createPigeonFlock(null, 96);
+const angle = value => MathUtils.euclideanModulo(value + Math.PI, tau) - Math.PI;
+const quantize = (number, unit) => Math.round(number * unit);
+const money = (player, value) => { player.credits = Math.min(maxCredits, player.credits + value); };
+
+export function createRoom(code, world) {
+  const { collision, roomPhysics, doors, map, spawns } = world;
+  const observer = new Object3D();
+  const flight = createFlightController(map, observer);
+  const birds = map.zones.flatMap(zone => Array(Math.min(zone.count, zone.nodes.length)).fill(zone))
+    .map((zone, number) => {
+      const rig = birdModels.bird(number);
+      return { ...rig, number, startZone: zone, position: rig.root.position, velocity: new Vector3() };
+    });
+  const players = new Map();
+  const grenades = new Map();
+  const grenadeMotion = createGrenadeMotion(collision, roomPhysics.impact);
+  let nextGrenade = 0;
+  const originalDoors = doors.map(door => ({ angle: door.angle, open: door.open }));
+  const scores = [0, 0];
+  const ray = new Raycaster();
+  ray.firstHitOnly = true;
+  const hits = [];
+  const origin = new Vector3();
+  const forward = new Vector3();
+  const right = new Vector3();
+  const vertical = new Vector3();
+  const direction = new Vector3();
+  const sample = new Vector3();
+  const point = new Vector3();
+  const pose = new Euler(0, 0, 0, 'YXZ');
+  const sphere = new Sphere();
+  const pending = [];
+  let timer = 0;
+  let clock = 0;
+  let tickNumber = 0;
+  let phase = 'waiting';
+  let round = 0;
+  let winner = null;
+  let reason = '';
+  let worldEpoch = 0;
+  let emptySince = null;
+
+  function queue(data) {
+    pending.push(data);
+  }
+
+  function equip(player, key) {
+    player.weapon = key;
+    player.ammo = arsenal[key].capacity;
+    player.reloadAt = 0;
+    player.fireAt = 0;
+  }
+
+  function resetDoors() {
+    doors.forEach((door, index) => {
+      const { angle, open } = originalDoors[index];
+      door.angle = door.target = angle;
+      door.open = open;
+      door.object.rotation.set(0, angle, 0);
+      door.object.updateMatrixWorld(true);
+    });
+  }
+
+  function resetBirds() {
+    flight.startSpawns();
+    for (const bird of birds) {
+      flight.spawn(bird, clock, bird.startZone);
+    }
+  }
+
+  function spawnPlayer(player) {
+    const { position, yaw } = spawns[player.team];
+    const slot = [...players.values()].filter(p => p.team === player.team).indexOf(player);
+    const offset = slot % 2 ? .29 : slot > 0 ? -.29 : 0;
+    const row = Math.floor((slot + 1) / 2) * .68;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    player.walk.place(position.x + cos * offset + sin * row, position.y, position.z - sin * offset + cos * row);
+    player.yaw = yaw;
+    player.pitch = 0;
+    player.input = noInput;
+    player.lastIntent = clock;
+    player.jump = false;
+    player.health = 100;
+    player.grenades = grenadeStock;
+    player.grenadeReadyAt = player.grenadeRechargeAt = 0;
+    player.spawn++;
+    equip(player, player.weapon);
+  }
+
+  function startRound() {
+    worldEpoch++;
+    round++;
+    phase = 'buy';
+    timer = clock + buySeconds;
+    winner = null;
+    reason = '';
+    grenades.clear();
+    roomPhysics.reset();
+    resetDoors();
+    resetBirds();
+    for (const player of players.values()) {
+      if (player.health <= 0) {
+        equip(player, 'sidearm');
+      }
+      spawnPlayer(player);
+    }
+  }
+
+  function teamCount() {
+    const totals = [0, 0];
+    for (const player of players.values()) {
+      totals[player.team]++;
+    }
+    return totals;
+  }
+
+  function wait() {
+    phase = 'waiting';
+    winner = null;
+    reason = '';
+    timer = 0;
+    for (const player of players.values()) {
+      if (player.health <= 0) {
+        spawnPlayer(player);
+      }
+    }
+  }
+
+  function finish(team, detail) {
+    phase = 'results';
+    timer = clock + resultsSeconds;
+    winner = team;
+    reason = detail;
+    if (team !== null) {
+      scores[team]++;
+    }
+    for (const player of players.values()) {
+      money(player, player.team === team ? 650 : 380);
+      player.input = noInput;
+    }
+  }
+
+  function hitFrom(position, heading, distance) {
+    ray.set(position, heading);
+    ray.near = .009;
+    ray.far = distance;
+    ray.roomProps = true;
+    hits.length = 0;
+    ray.intersectObject(collision, false, hits);
+    return hits[0];
+  }
+
+  function aimFrom(player) {
+    origin.copy(player.walk.feet).addScaledVector(up, eyeHeight);
+    forward.set(0, 0, -1).applyEuler(pose.set(player.pitch, player.yaw, 0));
+  }
+
+  function damagePlayer(attacker, victim, damage) {
+    victim.health = Math.max(0, victim.health - damage);
+    if (!victim.health) {
+      victim.deaths++;
+      victim.input = noInput;
+      if (attacker !== victim) {
+        attacker.eliminations++;
+        money(attacker, eliminationReward);
+        queue({ type: 'feed', attacker: attacker.name, target: victim.name });
+      }
+    }
+    queue({ type: 'damage', id: victim.id });
+  }
+
+  function downBird(bird, player) {
+    bird.alive = false;
+    bird.state = 'down';
+    bird.respawnAt = clock + 3.6 + Math.random() * 2;
+    player.pigeons++;
+    money(player, birdReward);
+  }
+
+  function throwGrenade(player) {
+    if ((phase !== 'live' && phase !== 'waiting') || !player.grenades || player.grenadeReadyAt > clock) {
+      return;
+    }
+    const body = createGrenadeBody();
+    aimFrom(player);
+    grenadeMotion.launch(body, origin, forward);
+    grenades.set(++nextGrenade, { body, player });
+    player.grenades--;
+    player.grenadeReadyAt = clock + grenadeThrowInterval;
+    player.grenadeRechargeAt ||= clock + grenadeRechargeSeconds;
+  }
+
+  function blastReaches(center, target, distance, clearance) {
+    return distance < clearance || !hitFrom(center, direction.copy(target).sub(center).divideScalar(distance),
+      distance - clearance);
+  }
+
+  function detonate(id, center, player) {
+    const seed = Math.floor(Math.random() * 0x1_0000_0000);
+    const pigeonHits = [];
+    let hit = false;
+    // Use the same cover for all damage checks before the blast moves or breaks anything.
+    if (phase === 'live' || phase === 'waiting') {
+      for (const victim of players.values()) {
+        if (!victim.health || (victim !== player && (phase !== 'live' || victim.team === player.team))) {
+          continue;
+        }
+        sample.copy(victim.walk.feet).y += eyeHeight - 0.62;
+        const distance = center.distanceTo(sample);
+        if (distance < grenadeRadius && blastReaches(center, sample, distance, 0.12)) {
+          damagePlayer(player, victim, Math.ceil(145 * (1 - distance / grenadeRadius)));
+          hit ||= victim !== player;
+        }
+      }
+      for (const bird of birds) {
+        if (!bird.alive) {
+          continue;
+        }
+        const distance = center.distanceTo(bird.position);
+        if (distance < grenadeRadius && blastReaches(center, bird.position, distance, 0.16)) {
+          downBird(bird, player);
+          pigeonHits.push(bird.position.toArray());
+        } else if (distance < grenadeRadius + 3) {
+          flight.scare(bird, center, clock);
+        }
+      }
+    }
+    roomPhysics.explode(center, grenadeRadius, seed);
+    queue({ type: 'blast', id, player: player.id, point: center.toArray(), seed, pigeonHits, hit });
+  }
+
+  function fire(player) {
+    if ((phase !== 'live' && phase !== 'waiting') || !player.health || player.fireAt > clock
+        || player.reloadAt > clock) {
+      return;
+    }
+    const weapon = arsenal[player.weapon];
+    if (!player.ammo) {
+      player.reloadAt = clock + weapon.reload;
+      return;
+    }
+    player.ammo--;
+    player.fireAt = clock + weapon.interval;
+    aimFrom(player);
+    right.crossVectors(forward, up).normalize();
+    vertical.crossVectors(right, forward).normalize();
+    const entries = [];
+    for (let i = 0; i < weapon.pellets; i++) {
+      direction.copy(forward).addScaledVector(right, (Math.random() * 2 - 1) * weapon.spread)
+        .addScaledVector(vertical, (Math.random() * 2 - 1) * weapon.spread).normalize();
+      const wall = hitFrom(origin, direction, weapon.range);
+      let distance = wall?.distance ?? weapon.range;
+      let victim;
+      let pigeon;
+      let headshot = false;
+      for (const other of players.values()) {
+        if (other === player || !other.health || phase !== 'live') {
+          continue;
+        }
+        for (const [height, radius] of playerHitZones) {
+          sphere.center.copy(other.walk.feet).y += height;
+          sphere.radius = radius;
+          const contact = ray.ray.intersectSphere(sphere, sample);
+          const reach = contact ? origin.distanceTo(contact) : Infinity;
+          if (reach < distance) {
+            distance = reach;
+            victim = other;
+            headshot = height > 1.5;
+          }
+        }
+      }
+      ray.far = distance;
+      for (const bird of birds) {
+        if (!bird.alive) {
+          continue;
+        }
+        const reach = birdModels.hit(bird, ray);
+        if (reach < distance) {
+          distance = reach;
+          victim = undefined;
+          pigeon = bird;
+          ray.far = reach;
+        }
+      }
+      point.copy(origin).addScaledVector(direction, distance);
+      let target = '';
+      if (victim) {
+        if (victim.team !== player.team) {
+          const falloff = Math.max(.63, 1 - distance / (weapon.range * 2.7));
+          damagePlayer(player, victim, Math.max(1, Math.round(weapon.damage * falloff * (headshot ? 1.9 : 1))));
+          target = 'player';
+        }
+      } else if (pigeon) {
+        downBird(pigeon, player);
+        target = 'pigeon';
+      } else if (wall) {
+        roomPhysics.shoot(wall, direction);
+      }
+      if (i < 4 || target) {
+        entries.push({ point: point.toArray(), target });
+      }
+    }
+    queue({ type: 'fire', player: player.id, weapon: player.weapon, origin: origin.toArray(), paths: entries });
+    for (const bird of birds) {
+      if (bird.alive && bird.position.distanceToSquared(origin) < 7.5 ** 2) {
+        flight.scare(bird, origin, clock);
+      }
+    }
+  }
+
+  function updatePlayers(dt) {
+    const active = [];
+    for (const player of players.values()) {
+      if (player.grenadeRechargeAt && clock >= player.grenadeRechargeAt) {
+        player.grenades++;
+        player.grenadeRechargeAt = player.grenades < grenadeStock ? clock + grenadeRechargeSeconds : 0;
+      }
+      if (player.reloadAt && clock >= player.reloadAt) {
+        player.ammo = arsenal[player.weapon].capacity;
+        player.reloadAt = 0;
+      }
+      if (!player.health || phase === 'buy' || phase === 'results') {
+        continue;
+      }
+      const { walk } = player;
+      const { side, forward: ahead, sprint } = clock - player.lastIntent < .27 ? player.input : noInput;
+      if (player.jump) {
+        walk.jump();
+        player.jump = false;
+      }
+      if (side || ahead) {
+        const speed = movementPace(sprint);
+        const stride = speed * dt / (side && ahead ? Math.SQRT2 : 1);
+        walk.walk((Math.cos(player.yaw) * side - Math.sin(player.yaw) * ahead) * stride,
+          (-Math.sin(player.yaw) * side - Math.cos(player.yaw) * ahead) * stride, speed);
+      }
+      walk.update(dt);
+      active.push(walk.feet);
+    }
+    stepDoors(doors, active, dt);
+  }
+
+  function processRound() {
+    const counts = teamCount();
+    if (!counts[0] || !counts[1]) {
+      if (phase !== 'waiting') {
+        wait();
+      }
+      return;
+    }
+    if (phase === 'waiting' || (phase === 'results' && clock >= timer)) {
+      startRound();
+      return;
+    }
+    if (phase === 'buy' && clock >= timer) {
+      phase = 'live';
+      timer = clock + roundSeconds;
+    }
+    if (phase !== 'live') {
+      return;
+    }
+    const live = [0, 0];
+    const health = [0, 0];
+    for (const player of players.values()) {
+      live[player.team] += Number(player.health > 0);
+      health[player.team] += player.health;
+    }
+    if (!live[0] || !live[1]) {
+      finish(live[0] ? 0 : live[1] ? 1 : null, 'Elimination');
+    } else if (clock >= timer) {
+      const lead = live[0] - live[1] || health[0] - health[1];
+      finish(lead === 0 ? null : lead > 0 ? 0 : 1, 'Time expired');
+    }
+  }
+
+  function playerData(player) {
+    return {
+      id: player.id, name: player.name, team: player.team, p: player.walk.feet.toArray().map(n => +n.toFixed(4)),
+      yaw: player.yaw, pitch: player.pitch, spawn: player.spawn, weapon: player.weapon,
+      ammo: player.ammo, reload: player.reloadAt > clock, health: player.health, credits: player.credits,
+      eliminations: player.eliminations, deaths: player.deaths, pigeons: player.pigeons,
+      grenades: player.grenades, grenadeRecharge: Math.max(0, Math.ceil(player.grenadeRechargeAt - clock)),
+    };
+  }
+
+  function birdPacket() {
+    const packet = Buffer.allocUnsafe(2 + birds.length * birdWords * 2);
+    packet.writeUInt16LE(birds.length, 0);
+    let offset = 2;
+    for (const bird of birds) {
+      const { x, y, z } = bird.position;
+      const values = [
+        quantize(x, coordinatesUnit), quantize(y, coordinatesUnit), quantize(z, coordinatesUnit),
+        quantize(angle(bird.yaw), angleUnit), quantize(bird.pitch, angleUnit), quantize(bird.bank, angleUnit),
+        quantize(MathUtils.euclideanModulo(bird.phase, tau), angleUnit),
+        quantize(bird.fold, angleUnit), quantize(bird.quiet ?? 0, angleUnit),
+        birdStates.indexOf(bird.state), Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1,
+      ];
+      for (const value of values) {
+        packet.writeInt16LE(value, offset);
+        offset += 2;
+      }
+    }
+    return packet;
+  }
+
+  function snapshot(full) {
+    return {
+      type: 'state', round, phase, scores, winner, reason, epoch: worldEpoch,
+      seconds: Math.max(0, Math.ceil(timer - clock)),
+      players: [...players.values()].map(playerData),
+      doors: doors.map(door => +door.angle.toFixed(4)),
+      grenades: [...grenades].map(([id, { body }]) =>
+        [id, ...body.position, body.rotation.x, body.rotation.z]),
+      office: roomPhysics.takeNetworkState(full),
+    };
+  }
+
+  resetBirds();
+  return {
+    code,
+    get size() { return players.size; },
+    get emptySince() { return emptySince; },
+    add(socket, name, invite) {
+      if (players.size >= playerLimit) {
+        return null;
+      }
+      const counts = teamCount();
+      const team = counts[0] <= counts[1] ? 0 : 1;
+      const player = {
+        id: randomUUID().slice(0, 8), name, team, socket, walk: new WalkingBody(collision, doors, roomPhysics),
+        weapon: 'sidearm', health: 100, spawn: 0, credits: startingCredits, eliminations: 0, deaths: 0, pigeons: 0,
+      };
+      players.set(player.id, player);
+      emptySince = null;
+      spawnPlayer(player);
+      if (phase === 'live' || phase === 'results') {
+        player.health = 0;
+      }
+      socket.send(JSON.stringify({ type: 'joined', id: player.id, code, invite, state: snapshot(true) }));
+      socket.send(birdPacket(), { binary: true });
+      return player;
+    },
+    remove(player) {
+      players.delete(player.id);
+      if (!players.size) {
+        emptySince = Date.now();
+      }
+    },
+    action(player, message) {
+      if (message.type === 'input') {
+        player.input = { side: [-1, 0, 1].includes(message.side) ? message.side : 0,
+          forward: [-1, 0, 1].includes(message.forward) ? message.forward : 0, sprint: message.sprint === true };
+        player.lastIntent = clock;
+        player.jump ||= message.jump === true && (phase === 'live' || phase === 'waiting');
+      }
+      if (aimActions.has(message.type)) {
+        if (Number.isFinite(message.yaw)) {
+          player.yaw = angle(message.yaw);
+        }
+        if (Number.isFinite(message.pitch)) {
+          player.pitch = MathUtils.clamp(message.pitch, -1.47, 1.47);
+        }
+      }
+      if (!player.health) {
+        return;
+      }
+      if (message.type === 'fire') {
+        fire(player);
+      } else if (message.type === 'throw') {
+        throwGrenade(player);
+      } else if (message.type === 'reload' && player.ammo < arsenal[player.weapon].capacity && !player.reloadAt) {
+        player.reloadAt = clock + arsenal[player.weapon].reload;
+      } else if (message.type === 'buy') {
+        const key = message.weapon;
+        if (phase !== 'buy' || !Object.hasOwn(arsenal, key) || player.weapon === key || player.credits < arsenal[key].cost) {
+          return;
+        }
+        player.credits -= arsenal[key].cost;
+        equip(player, key);
+      } else if (message.type === 'door' && (phase === 'live' || phase === 'waiting')) {
+        aimFrom(player);
+        ray.roomProps = false;
+        ray.set(origin, forward);
+        ray.near = .009;
+        ray.far = 2.25;
+        hits.length = 0;
+        ray.intersectObject(collision, false, hits);
+        const door = roomPhysics.doorAt(hits[0]);
+        if (door) {
+          door.open = !door.open;
+          door.target = door.open ? door.closed + door.swing : door.closed;
+        }
+      }
+    },
+    tick(dt) {
+      if (!players.size) {
+        return;
+      }
+      clock += dt;
+      processRound();
+      updatePlayers(dt);
+      for (const [id, { body, player }] of grenades) {
+        if (grenadeMotion.update(body, dt)) {
+          grenades.delete(id);
+          detonate(id, body.position, player);
+        }
+      }
+      roomPhysics.update(dt, away);
+      observer.position.copy(away);
+      for (const bird of birds) {
+        if (bird.alive) {
+          let closest = 2.0 ** 2;
+          observer.position.copy(away);
+          for (const player of players.values()) {
+            if (!player.health) {
+              continue;
+            }
+            sample.copy(player.walk.feet).y += eyeHeight;
+            const squared = sample.distanceToSquared(bird.position);
+            if (squared < closest) {
+              observer.position.copy(sample);
+              closest = squared;
+            }
+          }
+          flight.update(bird, dt, clock);
+        } else if (clock >= bird.respawnAt) {
+          flight.refreshPopulation(birds);
+          flight.spawn(bird, clock);
+        }
+      }
+      const frame = ++tickNumber % 2 === 0 || pending.some(event => event.type === 'blast');
+      const state = frame ? JSON.stringify(snapshot(false)) : null;
+      const packet = state ? birdPacket() : null;
+      const events = pending.splice(0).map(event => JSON.stringify(event));
+      for (const { socket } of players.values()) {
+        if (socket.readyState !== 1) {
+          continue;
+        }
+        if (socket.bufferedAmount > 131_072) {
+          socket.close(1013, 'Connection too slow');
+          continue;
+        }
+        for (const event of events) {
+          socket.send(event);
+        }
+        if (state) {
+          socket.send(state);
+          socket.send(packet, { binary: true });
+        }
+      }
+    },
+    dispose() {
+      roomPhysics.dispose();
+    },
+  };
+}

@@ -1,0 +1,131 @@
+import { grenadeRechargeSeconds, grenadeStock } from './grenade-motion.js';
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) {
+    node.textContent = text;
+  }
+}
+
+export function createShooterUI() {
+  const hud = element('aside', 'shooter-ui');
+  hud.id = 'shooter-hud';
+  hud.hidden = true;
+  hud.setAttribute('aria-label', 'Pigeon hunt');
+
+  const reticle = element('div', 'shooter-reticle');
+  reticle.setAttribute('aria-hidden', 'true');
+
+  const objective = element('section', 'shooter-objective');
+  const count = element('p', 'shooter-count');
+  count.setAttribute('role', 'status');
+  const tally = element('p', 'shooter-tally');
+  const nextTarget = element('p', 'shooter-next');
+  nextTarget.hidden = true;
+  objective.append(element('p', 'shooter-label', 'Pigeon hunt'), count, tally, nextTarget);
+  const healthHeading = element('p', 'shooter-health-heading');
+  const healthValue = element('span', 'shooter-health-value');
+  healthHeading.append(element('span', 'shooter-label', 'Health'), healthValue);
+  const healthBar = element('div', 'shooter-health-bar');
+  healthBar.setAttribute('role', 'progressbar');
+  healthBar.setAttribute('aria-label', 'Health');
+  healthBar.setAttribute('aria-valuemin', '0');
+  healthBar.setAttribute('aria-valuemax', '100');
+  const healthFill = element('span', 'shooter-health-fill');
+  healthBar.append(healthFill);
+  objective.append(healthHeading, healthBar);
+
+  const weapon = element('section', 'shooter-weapon');
+  const ammunition = element('p', 'shooter-ammunition');
+  const magazine = element('span', 'shooter-magazine');
+  const separator = element('span', 'shooter-separator', '/');
+  separator.setAttribute('aria-hidden', 'true');
+  const reserve = element('span', 'shooter-reserve', '∞');
+  reserve.setAttribute('aria-hidden', 'true');
+  const reserveLabel = element('span', 'shooter-reserve-label', ' loaded, unlimited reserve');
+  ammunition.append(magazine, separator, reserve, reserveLabel);
+  const weaponStatus = element('p', 'shooter-weapon-status');
+  weaponStatus.setAttribute('role', 'status');
+  const controls = element('p', 'shooter-controls');
+  const reloadKey = element('kbd', 'shooter-key', 'R');
+  controls.append(document.createTextNode('Click to fire · '), reloadKey, document.createTextNode(' Reload'));
+  const weaponLabel = element('p', 'shooter-label', 'Ammo');
+  weapon.append(weaponLabel, ammunition, weaponStatus, controls);
+  const grenadeStatus = element('p', 'shooter-grenades');
+  const grenadeCount = element('span', 'shooter-grenade-count');
+  grenadeStatus.append(element('kbd', 'shooter-key', 'G'), document.createTextNode(' Grenades '), grenadeCount);
+  const rechargeStatus = element('p', 'shooter-grenade-recharge');
+  weapon.append(grenadeStatus, rechargeStatus);
+
+  const damage = element('div', 'shooter-damage');
+  damage.setAttribute('aria-hidden', 'true');
+  const death = element('div', 'shooter-death');
+  death.hidden = true;
+  death.setAttribute('role', 'status');
+  const deathTitle = element('strong', '', 'Caught in the blast');
+  const deathDetail = element('span', '', 'Respawning in the lobby…');
+  death.append(deathTitle, deathDetail);
+
+  hud.append(damage, reticle, objective, weapon, death);
+  document.body.append(hud);
+
+  let resetHit;
+  let damageAnimation;
+  let lastHealth;
+
+  return {
+    update({ ammo, reloading, kills, alive, next, health, grenades, grenadeRecharge, online, eliminations, weaponName }) {
+      setText(count, `${alive} live pigeon${alive === 1 ? '' : 's'}`);
+      setText(tally, online ? `${eliminations} eliminations · ${kills} pigeons`
+        : `${kills} total kill${kills === 1 ? '' : 's'}`);
+      setText(weaponLabel, weaponName || 'Ammo');
+      setText(deathTitle, online ? 'Eliminated' : 'Caught in the blast');
+      setText(deathDetail, online ? 'Back in the next round' : 'Respawning in the lobby…');
+      const showTarget = Boolean(next);
+      if (showTarget) {
+        setText(nextTarget, `Nearest · ${next}`);
+      }
+      if (nextTarget.hidden === showTarget) {
+        nextTarget.hidden = !showTarget;
+      }
+      setText(magazine, String(ammo).padStart(2, '0'));
+      const status = reloading ? 'Reloading…' : ammo === 0 ? 'Reload' : '';
+      setText(weaponStatus, status);
+      weapon.classList.toggle('shooter-low-ammo', ammo <= 2);
+      if (health !== lastHealth) {
+        lastHealth = health;
+        setText(healthValue, String(health));
+        healthBar.setAttribute('aria-valuenow', String(health));
+        healthFill.style.transform = `scaleX(${health / 100})`;
+        healthBar.classList.toggle('shooter-low-health', health <= 30);
+        death.hidden = health > 0;
+      }
+      grenadeStatus.hidden = rechargeStatus.hidden = grenades === undefined;
+      if (grenades !== undefined) {
+        setText(grenadeCount, `${grenades} / ${grenadeStock}`);
+        setText(rechargeStatus, grenadeRecharge > 0 ? `Next grenade in ${Math.ceil(grenadeRecharge)}s`
+          : `Auto-refills every ${grenadeRechargeSeconds}s`);
+      }
+    },
+    show(visible) {
+      hud.hidden = !visible;
+    },
+    hit() {
+      reticle.classList.add('shooter-hit');
+      clearTimeout(resetHit);
+      resetHit = setTimeout(() => reticle.classList.remove('shooter-hit'), 160);
+    },
+    hurt() {
+      damageAnimation?.cancel();
+      damageAnimation = damage.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 620, easing: 'ease-out' });
+    },
+  };
+}

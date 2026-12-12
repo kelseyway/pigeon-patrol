@@ -1,0 +1,113 @@
+:root {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  color: #f6f3ee;
+  background: #1c1b18;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; overflow: hidden; }
+button { font: inherit; cursor: pointer; }
+
+#view, #view > canvas, .overlay, .preview, .shade {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#view > canvas { display: block; touch-action: none; }
+.overlay { display: grid; place-items: center start; padding: clamp(24px, 8vw, 122px); overflow: auto; }
+.preview { background: center 47% / cover no-repeat url('../previews/02-phone-booths.jpg'); }
+.overlay:not(.loading) .preview { opacity: 0; }
+.shade {
+  background: linear-gradient(90deg, #1b1713f5 0, #1b1713e0 24%, #1b17134d 75%),
+    linear-gradient(0deg, #1b171380, transparent 60%);
+}
+
+.panel { position: relative; width: min(100%, 430px); padding-block: 26px; }
+h1 { font-weight: 570; letter-spacing: -.063em; line-height: .95; font-size: clamp(56px, 8vw, 105px); margin: 0 0 42px; }
+p { margin-block: 0 12px; }
+#status { color: #e4dcd1; font-variant-numeric: tabular-nums; }
+.load-state { max-width: 320px; }
+.progress { height: 3px; border-radius: 2px; background-color: #e7c9a542; overflow: hidden; }
+.progress span { width: 0; height: 100%; display: block; background: #e4b89c; transition: width .16s ease; }
+.error { color: #ffd0b9; max-width: 340px; line-height: 1.45; }
+
+.primary {
+  padding: 14px 17px 14px 20px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(100%, 258px);
+  border: 0;
+  border-radius: 5px;
+  font-weight: 640;
+  background: #e5c4aa;
+  color: #241b15;
+}
+
+.primary:hover, .primary:focus-visible { background: #f5dbbf; }
+.primary span { font-size: 20px; font-weight: 400; }
+.mission { margin-top: 13px; color: #dfd0c3; font-size: 13px; }
+a:focus-visible, button:focus-visible { outline: 2px solid #ffe5cf; outline-offset: 3px; }
+
+.destinations { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.destinations span { margin-inline-end: 3px; color: #c4b9ac; font-size: 12px; }
+.destinations button, .quality select {
+  color: #eeded0;
+  font-size: 12px;
+  background-color: #231c16ac;
+  border: 1px solid #aa8e754f;
+  border-radius: 4px;
+  padding: 6px 9px;
+}
+.destinations button:hover { background-color: #8661488c; }
+.quality { display: flex; align-items: center; gap: 9px; margin-top: 13px; color: #c4b9ac; font-size: 12px; }
+
+.keys {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 9px 16px;
+  margin: 36px 0 0;
+  color: #e0d4c8;
+  font-size: 12px;
+}
+.keys div { display: contents; }
+.keys dt { color: #fff7ea; }
+.keys dd { margin: 0; }
+kbd {
+  display: inline-block;
+  vertical-align: baseline;
+  font: 11px/16px ui-monospace, monospace;
+  padding: 0 4px;
+  min-width: 17px;
+  text-align: center;
+  border: 1px solid #beb3a661;
+  border-radius: 3px;
+  color: #fcf5ed;
+}
+
+.hud { position: fixed; inset: 0; pointer-events: none; color: #fffaf3; }
+.hud-location, .hud-help, .hud-action {
+  background-color: #211a16d7;
+  border: 1px solid #e4c3a53d;
+  border-radius: 5px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hud-location { position: absolute; top: 22px; left: 22px; padding: 7px 10px; }
+.hud-location span + span { border-left: 1px solid #af9c865c; padding-inline-start: 8px; color: #e1d4c8; }
+.hud-help { position: absolute; top: 22px; right: 22px; padding: 7px 10px; }
+.hud-action { position: absolute; left: 50%; top: calc(50% + 36px); transform: translateX(-50%); padding: 8px 11px; }
+
+@media (max-width: 500px) {
+  .overlay { padding: 24px; }
+  .hud-location { inset: 12px auto auto 12px; }
+  .hud-help { inset: 12px 12px auto auto; }
+}

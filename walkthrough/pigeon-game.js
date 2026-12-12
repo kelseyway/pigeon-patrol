@@ -1,0 +1,529 @@
+import * as THREE from 'three';
+import { createBloodEffects } from './blood-effects.js';
+import { createGrenades } from './grenades.js';
+import { createMatchAvatars } from './match-avatars.js';
+import { angleUnit, arsenal, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
+import { applyPigeonPose, createFlightController, createFlightMap } from './pigeon-flight.js';
+import { createPigeonFlock } from './pigeon-model.js';
+import { createRifle } from './rifle.js';
+
+const magazine = 30;
+const respawnDelay = 3.5;
+const range = 43;
+const up = new THREE.Vector3(0, 1, 0);
+
+export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn }) {
+  const rifle = createRifle();
+  const blood = createBloodEffects(scene);
+  const map = createFlightMap(collider, metadata);
+  const flight = createFlightController(map, camera);
+  const startZones = map.zones.flatMap(zone => Array(Math.min(zone.count, zone.nodes.length)).fill(zone));
+  const flock = createPigeonFlock(scene, Math.max(96, startZones.length));
+  const avatars = createMatchAvatars(scene);
+  const birds = startZones.map((startZone, number) => {
+    const rig = flock.bird(number);
+    rig.root.scale.setScalar(.90 + Math.random() * .21);
+    return {
+      ...rig, startZone, number, position: rig.root.position, velocity: new THREE.Vector3(),
+    };
+  });
+  let ammo;
+  let kills;
+  let shooting;
+  let cooldown;
+  let reloadTime;
+  let now;
+  let hudTime;
+  let health;
+  let respawnTime;
+  let network;
+  let onlineBirds = [];
+  let onlineAlive = 0;
+  let onlineReloading = false;
+
+  const aim = new THREE.Raycaster();
+  aim.firstHitOnly = true;
+  aim.roomProps = true;
+  const hits = [];
+  const shotDirection = new THREE.Vector3();
+  const shotPoint = new THREE.Vector3();
+  const surfaceNormal = new THREE.Vector3();
+  const testPosition = new THREE.Vector3();
+  const tracePositions = new Float32Array(6);
+  const traceGeometry = new THREE.BufferGeometry();
+  traceGeometry.setAttribute('position', new THREE.BufferAttribute(tracePositions, 3).setUsage(THREE.DynamicDrawUsage));
+  const traceMaterial = new THREE.LineBasicMaterial({ color: 0xffba76, transparent: true, depthWrite: false });
+  const trace = new THREE.Line(traceGeometry, traceMaterial);
+  trace.frustumCulled = false;
+  trace.visible = false;
+  scene.add(trace);
+  let traceTime = 0;
+  const grenades = createGrenades({ scene, camera, collider, onExplode: blast, onImpact: roomPhysics.impact });
+  const blastDirection = new THREE.Vector3();
+  const playerCenter = new THREE.Vector3();
+
+  function visible(bird) {
+    return Math.abs(camera.position.y - bird.position.y) < 3.4
+      && camera.position.distanceToSquared(bird.position) < 39 ** 2;
+  }
+
+  function firstContact(origin, direction, maximum) {
+    aim.set(origin, direction);
+    aim.near = 0.008;
+    aim.far = maximum;
+    hits.length = 0;
+    aim.intersectObject(collider, false, hits);
+    return hits[0];
+  }
+
+  function stats() {
+    if (network) {
+      const self = network.self;
+      if (self) {
+        ui.update({ online: true, alive: onlineAlive, ammo: self.ammo, reloading: self.reload,
+          kills: self.pigeons, eliminations: self.eliminations, health: self.health, weaponName: arsenal[self.weapon].name,
+          grenades: self.grenades, grenadeRecharge: self.grenadeRecharge });
+      }
+      return;
+    }
+    let next;
+    let nearest = Infinity;
+    let alive = 0;
+    for (const bird of birds) {
+      if (!bird.alive) {
+        continue;
+      }
+      alive++;
+      const distance = bird.position.distanceToSquared(camera.position);
+      if (distance < nearest) {
+        nearest = distance;
+        next = bird.zone.name + (bird.zone.name === 'Stairwell'
+          ? '' : bird.floorY > 0 ? ' · Upper floor' : ' · Ground floor');
+      }
+    }
+    ui.update({
+      ammo, reloading: reloadTime > 0, kills, alive, next, health,
+      grenades: grenades.count, grenadeRecharge: grenades.rechargeTime,
+    });
+  }
+
+  function reload() {
+    if (network) {
+      if (network.canFire && network.self?.health) {
+        network.reload();
+      }
+      return;
+    }
+    if (health <= 0 || ammo === magazine || reloadTime > 0) {
+      return;
+    }
+    reloadTime = 1.35;
+    rifle.reload();
+    stats();
+  }
+
+  function fire() {
+    if (network) {
+      const self = network.self;
+      if (network.canFire && self?.health && !self.reload && cooldown <= 0) {
+        cooldown = arsenal[self.weapon].interval;
+        network.fire(camera.rotation.y, camera.rotation.x);
+      }
+      return;
+    }
+    if (health <= 0 || cooldown > 0 || reloadTime > 0) {
+      return;
+    }
+    if (ammo === 0) {
+      reload();
+      return;
+    }
+    ammo--;
+    cooldown = 0.105;
+    rifle.shoot();
+    camera.getWorldDirection(shotDirection);
+    const origin = camera.position;
+    const blocker = firstContact(origin, shotDirection, range);
+    let limit = blocker?.distance ?? range;
+    let target;
+    for (const bird of birds) {
+      if (!bird.alive || !bird.root.visible) {
+        continue;
+      }
+      const distance = flock.hit(bird, aim);
+      if (distance < limit) {
+        limit = distance;
+        target = bird;
+      }
+      if (origin.distanceToSquared(bird.position) < 7.5 ** 2) {
+        flight.scare(bird, origin, now);
+      }
+    }
+    shotPoint.copy(origin).addScaledVector(shotDirection, limit);
+    // Offset the trace to the screen-side muzzle while leaving the aiming ray centered.
+    testPosition.set(0.19, -0.125, -0.62).applyQuaternion(camera.quaternion).add(origin);
+    testPosition.toArray(tracePositions, 0);
+    shotPoint.toArray(tracePositions, 3);
+    traceGeometry.getAttribute('position').needsUpdate = true;
+    trace.visible = limit > 0.65;
+    traceTime = 0.047;
+
+    if (target) {
+      killBird(target, shotDirection);
+      const backsplash = firstContact(target.position, shotDirection, 1.5);
+      if (backsplash) {
+        surfaceNormal.copy(backsplash.face.normal).transformDirection(backsplash.object.matrixWorld);
+        if (surfaceNormal.dot(shotDirection) > 0) {
+          surfaceNormal.negate();
+        }
+        blood.stain(backsplash.point, surfaceNormal, 0.69 - backsplash.distance * 0.18);
+      }
+    } else if (blocker) {
+      roomPhysics.shoot(blocker, shotDirection);
+    }
+    stats();
+  }
+
+  function receiveBirds(poses) {
+    let alive = 0;
+    for (let i = 0; i < poses.length / birdWords; i++) {
+      const offset = i * birdWords;
+      let bird = onlineBirds[i];
+      if (!bird) {
+        const rig = flock.bird(i);
+        rig.root.scale.setScalar(.93 + (i % 11) * .012);
+        bird = { ...rig, number: i, position: rig.root.position, target: new THREE.Vector3(), phase: 0 };
+        onlineBirds.push(bird);
+      }
+      const state = birdStates[poses[offset + 9]];
+      bird.target.set(poses[offset] / coordinatesUnit, poses[offset + 1] / coordinatesUnit,
+        poses[offset + 2] / coordinatesUnit);
+      const phase = poses[offset + 6] / angleUnit;
+      const flags = poses[offset + 10];
+      if (!bird.state || bird.state === 'down' || bird.position.distanceToSquared(bird.target) > 4) {
+        bird.position.copy(bird.target);
+        bird.phase = phase;
+      }
+      bird.state = state;
+      bird.yaw = poses[offset + 3] / angleUnit;
+      bird.pitch = poses[offset + 4] / angleUnit;
+      bird.bank = poses[offset + 5] / angleUnit;
+      bird.fold = poses[offset + 7] / angleUnit;
+      bird.quiet = poses[offset + 8] / angleUnit;
+      bird.glide = flags & 1;
+      bird.takeoff = flags & 2;
+      const phaseError = THREE.MathUtils.euclideanModulo(phase - bird.phase + Math.PI, 2 * Math.PI) - Math.PI;
+      bird.phase += phaseError * .6;
+      alive += Number(state !== 'down');
+    }
+    onlineAlive = alive;
+    stats();
+  }
+
+  function receiveMatchEvent(event) {
+    if (event.type === 'damage' && event.id === network.identity.id) {
+      ui.hurt();
+    }
+    if (event.type === 'blast') {
+      testPosition.fromArray(event.point);
+      grenades.burst(testPosition, event.seed);
+      for (const point of event.pigeonHits) {
+        shotPoint.fromArray(point);
+        shotDirection.subVectors(shotPoint, testPosition).normalize();
+        const upper = metadata.levels[1].elevation_m;
+        blood.burst(shotPoint, shotDirection, shotPoint.y > upper - .1 ? upper : 0, 86, 1.5);
+      }
+      if (event.player === network.identity.id && (event.hit || event.pigeonHits.length)) {
+        ui.hit();
+      }
+      return;
+    }
+    if (event.type !== 'fire') {
+      return;
+    }
+    const local = event.player === network.identity.id;
+    const first = event.paths[0];
+    testPosition.fromArray(event.origin);
+    if (local) {
+      rifle.shoot();
+      if (event.paths.some(path => path.target)) {
+        ui.hit();
+      }
+      testPosition.set(.19, -.125, -.62).applyQuaternion(camera.quaternion).add(camera.position);
+    } else {
+      avatars.fire(event.player);
+      rifle.playNearby(camera.position.distanceTo(testPosition));
+    }
+    if (first) {
+      testPosition.toArray(tracePositions, 0);
+      tracePositions.set(first.point, 3);
+      traceGeometry.getAttribute('position').needsUpdate = true;
+      trace.visible = testPosition.distanceToSquared(shotPoint.fromArray(first.point)) > .65 ** 2;
+      traceTime = .047;
+    }
+    for (const path of event.paths) {
+      if (path.target === 'pigeon') {
+        shotPoint.fromArray(path.point);
+        shotDirection.subVectors(shotPoint, testPosition).normalize();
+        const upper = metadata.levels[1].elevation_m;
+        blood.burst(shotPoint, shotDirection, shotPoint.y > upper - .1 ? upper : 0, 64, .95);
+      }
+    }
+  }
+
+  function updateEffects(dt, movement) {
+    if (shooting) {
+      fire();
+    }
+    rifle.update(dt, movement);
+    if (trace.visible) {
+      traceTime -= dt;
+      trace.visible = traceTime > 0;
+      traceMaterial.opacity = Math.max(0, traceTime * 11);
+    }
+    blood.update(dt);
+  }
+
+  function killBird(bird, direction, explosive = false) {
+    kills++;
+    bird.alive = false;
+    bird.falling = true;
+    bird.respawnAt = now + respawnDelay + Math.random() * 2.6;
+    bird.velocity.multiplyScalar(.40).addScaledVector(direction, explosive ? 2.9 : 1.05);
+    bird.velocity.y += explosive ? 1.2 : 0.28;
+    blood.burst(bird.position, direction, bird.floorY, explosive ? 86 : 112, explosive ? 1.5 : 1.12);
+    ui.hit();
+  }
+
+  function blast(point, radius) {
+    // Evaluate cover before the same blast removes glass and loose furnishings.
+    for (const bird of birds) {
+      if (!bird.alive) {
+        continue;
+      }
+      blastDirection.copy(bird.position).sub(point);
+      const distance = blastDirection.length();
+      if (distance < radius && (distance < 0.16
+          || !firstContact(point, blastDirection.normalize(), distance - 0.16))) {
+        killBird(bird, blastDirection, true);
+      } else if (distance < radius + 3) {
+        flight.scare(bird, point, now);
+      }
+    }
+    playerCenter.copy(camera.position);
+    playerCenter.y -= 0.62;
+    blastDirection.copy(playerCenter).sub(point);
+    const distance = blastDirection.length();
+    if (health > 0 && distance < radius && (distance < 0.12
+        || !firstContact(point, blastDirection.normalize(), distance - 0.12))) {
+      health = Math.max(0, health - Math.ceil(145 * (1 - distance / radius)));
+      ui.hurt();
+      if (health === 0) {
+        shooting = false;
+        respawnTime = 1.4;
+      }
+    }
+    roomPhysics.explode(point, radius);
+    stats();
+  }
+
+  function tumble(bird, dt) {
+    bird.velocity.y -= 9.8 * dt;
+    testPosition.copy(bird.velocity).multiplyScalar(dt);
+    const step = testPosition.length();
+    if (step === 0) {
+      return;
+    }
+    const hit = firstContact(bird.position, testPosition.normalize(), step + 0.062);
+    if (hit || bird.position.y + bird.velocity.y * dt < bird.floorY + 0.05) {
+      if (hit) {
+        surfaceNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+        if (surfaceNormal.dot(testPosition) > 0) {
+          surfaceNormal.negate();
+        }
+        if (surfaceNormal.y < 0.50) {
+          bird.position.copy(hit.point).addScaledVector(surfaceNormal, 0.074);
+          bird.velocity.reflect(surfaceNormal).multiplyScalar(0.37);
+          return;
+        }
+        bird.position.copy(hit.point);
+      } else {
+        bird.position.y = bird.floorY + 0.008;
+        surfaceNormal.copy(up);
+      }
+      blood.stain(bird.position, surfaceNormal, 1.04);
+      blood.burst(bird.position, up, bird.floorY, 26, 0.48);
+      bird.position.addScaledVector(surfaceNormal, 0.07);
+      bird.root.rotation.set(0.15, bird.root.rotation.y, 1.34 + bird.number * 0.12, 'YXZ');
+      bird.wings[0].shoulder.rotation.z = 0.53;
+      bird.wings[1].shoulder.rotation.z = -0.42;
+      bird.falling = false;
+      return;
+    }
+    bird.position.addScaledVector(bird.velocity, dt);
+    bird.root.rotation.x += dt * 4.9;
+    bird.root.rotation.z += dt * 5.7;
+    for (const wing of bird.wings) {
+      wing.shoulder.rotation.z *= 1 - dt * 5;
+    }
+  }
+
+  function reset() {
+    ammo = magazine;
+    health = 100;
+    respawnTime = 0;
+    kills = 0;
+    shooting = false;
+    cooldown = reloadTime = now = hudTime = 0;
+    trace.visible = false;
+    blood.reset();
+    grenades.reset();
+    flight.startSpawns();
+    for (const bird of birds) {
+      flight.spawn(bird, now, bird.startZone);
+      bird.root.visible = visible(bird);
+    }
+    flock.draw(birds, camera);
+    stats();
+  }
+
+  reset();
+  return {
+    reset,
+    reload,
+    get alive() { return network ? Boolean(network.self?.health) : health > 0; },
+    setMatch(client) {
+      network = client;
+      onlineBirds = [];
+      onlineAlive = 0;
+      onlineReloading = false;
+      avatars.clear();
+      shooting = false;
+      cooldown = 0;
+      trace.visible = false;
+      blood.reset();
+      grenades.reset();
+      rifle.setWeapon(client?.self?.weapon || 'carbine');
+      flock.draw([], camera);
+    },
+    receiveMatch(state, resetWorld) {
+      if (resetWorld) {
+        grenades.reset();
+      }
+      grenades.receive(state.grenades ?? []);
+      const self = network.self;
+      avatars.receive(state.players, network.identity.id);
+      rifle.setWeapon(self.weapon);
+      if (self.reload && !onlineReloading) {
+        rifle.reload();
+      }
+      onlineReloading = self.reload;
+      rifle.setVisible(Boolean(self.health));
+      if (!self.health || !network.canFire) {
+        shooting = false;
+      }
+      stats();
+    },
+    receiveBirds,
+    receiveMatchEvent,
+    throwGrenade() {
+      if (network) {
+        if (!network.canFire || !network.self?.health || !network.self.grenades) {
+          return false;
+        }
+        network.throwGrenade(camera.rotation.y, camera.rotation.x);
+        return true;
+      }
+      if (health <= 0) {
+        return false;
+      }
+      const thrown = grenades.throw();
+      stats();
+      return thrown;
+    },
+    setShooting(pressed) {
+      shooting = pressed;
+      if (pressed) {
+        fire();
+      }
+    },
+    resize(bufferHeight) {
+      rifle.camera.aspect = camera.aspect;
+      rifle.camera.updateProjectionMatrix();
+      const focalLength = bufferHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5));
+      blood.setFocalLength(focalLength);
+      grenades.setFocalLength(focalLength);
+    },
+    show(visible) {
+      rifle.setVisible(visible && this.alive);
+      ui.show(visible);
+      if (!visible) {
+        shooting = false;
+      }
+    },
+    refreshTargets() { stats(); },
+    update(dt, movement) {
+      now += dt;
+      cooldown = Math.max(0, cooldown - dt);
+      if (network) {
+        grenades.update(dt, true);
+        const blend = 1 - Math.exp(-dt * 29);
+        for (const bird of onlineBirds) {
+          bird.position.lerp(bird.target, blend);
+          bird.root.visible = bird.state !== 'down' && visible(bird);
+          bird.phase += dt * Math.PI * 2 * (bird.takeoff ? 9.15 : bird.state === 'landing' ? 6.35 : 7.5);
+          if (bird.root.visible) {
+            applyPigeonPose(bird);
+          }
+        }
+        flock.draw(onlineBirds, camera);
+        avatars.update(dt, camera);
+        updateEffects(dt, movement);
+        return;
+      }
+      if (respawnTime > 0) {
+        respawnTime = Math.max(0, respawnTime - dt);
+        if (respawnTime === 0) {
+          health = 100;
+          ammo = magazine;
+          reloadTime = 0;
+          grenades.reset();
+          onRespawn?.();
+          stats();
+        }
+      }
+      grenades.update(dt);
+      if (reloadTime > 0) {
+        reloadTime = Math.max(0, reloadTime - dt);
+        if (reloadTime === 0) {
+          ammo = magazine;
+          stats();
+        }
+      }
+      for (const bird of birds) {
+        if (bird.alive) {
+          flight.update(bird, dt, now);
+        } else if (now >= bird.respawnAt) {
+          flight.refreshPopulation(birds);
+          flight.spawn(bird, now);
+        } else if (bird.falling) {
+          tumble(bird, dt);
+        }
+        bird.root.visible = visible(bird);
+      }
+      flock.draw(birds, camera);
+      updateEffects(dt, movement);
+      if (now > hudTime) {
+        hudTime = now + 0.23;
+        stats();
+      }
+    },
+    renderWeapon(renderer) {
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(rifle.scene, rifle.camera);
+      renderer.autoClear = autoClear;
+    },
+  };
+}

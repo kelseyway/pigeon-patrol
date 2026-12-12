@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c1b18">
+  <title>Pigeon Patrol</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./walkthrough.css">
+  <link rel="stylesheet" href="./shooter.css">
+  <link rel="stylesheet" href="./match.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "./vendor/three/three.module.min.js",
+      "three/addons/": "./vendor/three/addons/"
+    } }
+  </script>
+</head>
+<body>
+  <main id="view" aria-label="First-person view of the office"></main>
+  <div class="hud" id="hud" hidden>
+    <div class="hud-location"><span id="floor">Ground floor</span><span id="location">Main corridor</span></div>
+    <div class="hud-help"><kbd>Tab</kbd> Menu</div>
+    <div class="hud-action" id="door-prompt" hidden><kbd>E</kbd> <span id="door-action">Open door</span></div>
+  </div>
+  <section class="overlay loading" id="menu" aria-labelledby="title">
+    <div class="preview" aria-hidden="true"></div>
+    <div class="shade" aria-hidden="true"></div>
+    <div class="panel">
+      <h1 id="title">Pigeon<br>Patrol</h1>
+      <div class="load-state" id="load-state">
+        <p id="status" role="status">Loading the office…</p>
+        <div class="progress" id="progress" role="progressbar" aria-label="Scene load progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      </div>
+      <div id="menu-actions" hidden>
+        <section class="match-card" aria-labelledby="match-lobby-title">
+          <h2 id="match-lobby-title">Multiplayer</h2>
+          <form id="match-form">
+            <label>Player name<input id="match-name" maxlength="20" autocomplete="nickname" required></label>
+            <label>Room code<input id="match-code" maxlength="5" autocomplete="off" placeholder="ABCDE"></label>
+            <button class="primary" type="submit" value="create">Create room</button>
+            <button type="submit" value="join">Join room</button>
+          </form>
+          <p id="match-status" role="status"></p>
+          <div id="match-room" hidden>
+            <div class="match-room-heading"><h2 id="match-room-code">Room</h2><span id="match-lobby-phase"></span></div>
+            <div class="match-invite-row"><input id="match-invite" readonly aria-label="Room invite link"><button id="copy-match" type="button">Copy invite</button></div>
+            <table aria-label="Match scoreboard">
+              <thead><tr><th>Player</th><th>Team</th><th>K</th><th>D</th><th>Pigeons</th></tr></thead>
+              <tbody id="match-roster"></tbody>
+            </table>
+            <button id="leave-match" type="button">Leave room</button>
+          </div>
+        </section>
+        <button type="button" class="primary" id="start">Enter office <span aria-hidden="true">↗</span></button>
+        <div id="solo-actions">
+          <p class="mission">Pigeons roam both floors. Browse the office on your own in solo mode.</p>
+          <div class="destinations">
+            <span>Start at</span>
+            <button type="button" id="jump-lower">Ground floor</button>
+            <button type="button" id="jump-team">Team office</button>
+            <button type="button" id="jump-boardroom">Boardroom A</button>
+            <button type="button" id="jump-stairs">Stairwell</button>
+            <button type="button" id="jump-upper">Upstairs café</button>
+            <button type="button" id="restart-round" hidden>Restart round</button>
+          </div>
+        </div>
+        <label class="quality" for="quality">Graphics
+          <select id="quality">
+            <option value="high">High</option>
+            <option value="balanced">Balanced</option>
+          </select>
+        </label>
+        <dl class="keys">
+          <div><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Move</dd></div>
+          <div><dt>Mouse</dt><dd>Look</dd></div>
+          <div><dt>Left click</dt><dd>Fire</dd></div>
+          <div><dt><kbd>Space</kbd></dt><dd>Jump</dd></div>
+          <div><dt><kbd>G</kbd></dt><dd>Throw grenade</dd></div>
+          <div id="match-key" hidden><dt><kbd>B</kbd></dt><dd>Buy weapons</dd></div>
+          <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
+          <div><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></div>
+          <div><dt><kbd>E</kbd></dt><dd>Use doors</dd></div>
+          <div><dt><kbd>Tab</kbd> / <kbd>Esc</kbd></dt><dd>Menu</dd></div>
+        </dl>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </div>
+  </section>
+  <aside id="match-hud" class="match-hud" hidden aria-label="Match status">
+    <div class="match-hud-line"><strong id="match-team"></strong><strong id="match-score"></strong><span id="match-credits"></span></div>
+    <div class="match-hud-line"><span id="match-phase"></span><span id="match-buy-help" hidden><kbd>B</kbd> Buy</span></div>
+    <p id="match-feed" hidden></p>
+  </aside>
+  <section id="match-shop" class="match-shop" hidden aria-labelledby="shop-heading">
+    <header><h2 id="shop-heading">Buy weapons</h2><span id="shop-credits"></span></header>
+    <div id="shop-items"></div>
+    <button id="shop-return" class="primary" type="button">Return to match</button>
+  </section>
+  <script type="module" src="./walkthrough.js"></script>
+</body>
+</html>
