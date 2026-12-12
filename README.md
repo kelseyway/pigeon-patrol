@@ -37,7 +37,7 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name 
 Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your uniform and boots. Grounded steps use five sound variations each for carpet and hard flooring on both levels.
 
 <!-- pigeon breeds, rare variant, and jackpot scoring from walkthrough/pigeon-breeds.js and walkthrough/pigeon-variants.js -->
-- **Meeting Loafers** have cream necks and crooked tails. Three to five hide near or under furniture in one or two meeting rooms each round. Listen for a quiet double coo. A startled flock waddles away in single file. Each Loafer awards two bonus hunt points and one kill toward the bazooka.
+- **Medlo Pigeon jackpots** gather in three rooms each round. Look for five or six cream-necked pigeons together and a drifting gold glint above the flock. One floor has two gatherings and the other has one. The birds stay on the ground when you approach. Each Medlo Pigeon awards two bonus hunt points and one kill toward the bazooka.
 - **Corridor Sprinters** have bold wing stripes. They run along the floor around cover, then pause.
 - **Lookouts** have bright green necks. When approached on a perch, they sound an alarm and scatter nearby birds.
 - **Alley Buskers** are a coral-necked duet in the ground-floor back alley. They face an approaching audience, sway, fan their tails, and trade coos. Startle one and it turns away for two seconds before rejoining the performance.
@@ -45,9 +45,9 @@ Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your unifo
 Every breed has an independent 1-in-10 chance to spawn as a fat pigeon with triple health and a distinct hit call.
 
 <!-- Timed pigeon breed rewards from walkthrough/bird-buffs.js and walkthrough/match-rules.js -->
-Down a Corridor Sprinter for **Fleet Feet**, which increases walking and sprinting speed by 25% for 12 seconds. Down a Lookout for **Bottomless Magazine**, which lets you fire your primary or alley shotgun for 8 seconds without using ammo or reloading. The bazooka uses its own ammo.
+Hold **Shift** to sprint at 4.4 m/s. Down a Corridor Sprinter for **Fleet Feet**, which increases walking and sprinting speed by 25% for 12 seconds and brings sprinting to 5.5 m/s. Down a Lookout for **Bottomless Magazine**, which lets you fire your primary or alley shotgun for 8 seconds without using ammo or reloading. The bazooka uses its own ammo.
 
-Spot or approach a Meeting Loafer flock to activate **Birdwatcher** for 15 seconds. Nearby hidden loafers coo one at a time, with closed doors and walls blocking the cue. Each flock can grant the buff once per player per round. Re-earning an active buff refreshes its countdown.
+Spot or approach a Medlo Pigeon flock to activate **Birdwatcher** for 15 seconds. Nearby jackpot pigeons coo one at a time, with closed doors and walls blocking the cue. Each flock can grant the buff once per player per round. Re-earning an active buff refreshes its countdown.
 
 <!-- Alley shotgun rules from walkthrough/weapon-rules.js, walkthrough/pigeon-game.js and multiplayer/room.js -->
 The **Alley shotgun** is a collectible pump gun in the ground-floor back alley. Walk up and press **F** to collect and equip it with five shells. Your normal primary keeps its own ammo, including a Scattergun bought in a LAN match. **Q** returns from the bazooka to the field weapon you last selected.
