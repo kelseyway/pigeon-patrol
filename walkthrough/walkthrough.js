@@ -299,7 +299,8 @@ function draw(time) {
   gait.advance(Math.hypot(dx, dz), sprint);
   playerLegs.update(seconds, gait.phase, dx, dz, pace, sprint);
   roomPhysics.update(seconds, physics.feet);
-  game.update(seconds, Math.min(1, Math.abs(side) + Math.abs(forward)) * pace / sprintPace, physics.feet.y);
+  game.update(seconds, Math.min(1, Math.abs(side) + Math.abs(forward)) * pace / sprintPace,
+    physics.feet.y, physics.grounded);
   capture?.simulationDone();
   if (time >= nextHud) {
     nextHud = time + 150;

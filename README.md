@@ -45,9 +45,13 @@ Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your unifo
 Every breed has an independent 1-in-10 chance to spawn as a fat pigeon with triple health and a distinct hit call.
 
 <!-- Timed pigeon breed rewards from walkthrough/bird-buffs.js and walkthrough/match-rules.js -->
-Hold **Shift** to sprint at 4.4 m/s. Down a Corridor Sprinter for **Fleet Feet**, which increases walking and sprinting speed by 25% for 12 seconds and brings sprinting to 5.5 m/s. Down a Lookout for **Bottomless Magazine**, which lets you fire your primary or alley shotgun for 8 seconds without using ammo or reloading. The bazooka uses its own ammo.
+Walk up to glowing food on either floor to collect it. Each food appears at a random spot along an office walking route. After collection it reappears elsewhere on that floor in 6–9 seconds. Players in a multiplayer room share the food, and the player who collects it gets the buff. Eating the same food again refreshes its countdown.
 
-Spot or approach a Medlo Pigeon flock to activate **Birdwatcher** for 15 seconds. Nearby jackpot pigeons coo one at a time, with closed doors and walls blocking the cue. Each flock can grant the buff once per player per round. Re-earning an active buff refreshes its countdown.
+| Food | Active effect |
+| --- | --- |
+| Green apple | **Fleet Feet** boosts walking and sprinting speed by 25% for 12 seconds. Hold **Shift** to sprint at 5.5 m/s, up from 4.4 m/s. |
+| Amber sandwich | **Bottomless Magazine** lets you fire your primary or alley shotgun for 8 seconds without using ammo or reloading. The bazooka uses its own ammo. |
+| Violet doughnut | **Birdwatcher** lets you hear nearby hidden jackpot pigeons coo one at a time for 15 seconds. Walls and closed doors block their calls. |
 
 <!-- Alley shotgun rules from walkthrough/weapon-rules.js, walkthrough/pigeon-game.js and multiplayer/room.js -->
 The **Alley shotgun** is a collectible pump gun in the ground-floor back alley. Walk up and press **F** to collect and equip it with five shells. Your normal primary keeps its own ammo, including a Scattergun bought in a LAN match. **Q** returns from the bazooka to the field weapon you last selected.
