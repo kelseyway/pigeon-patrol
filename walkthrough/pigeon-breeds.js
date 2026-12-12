@@ -88,13 +88,11 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
       return;
     }
     if (ground.alley) {
-      const audience = { x: -8.897, y: 1.62, z: -68.766 };
       const spots = ground.routes(ground.alley).filter(node => ground.clear(node.position))
-        .sort((a, b) => a.position.distanceToSquared(audience) - b.position.distanceToSquared(audience));
-      const front = spots.find(node => node.position.z > audience.z + 3.2);
-      const partner = front && spots.find(node => node.position.z > audience.z + 2.9
-        && node.position.distanceToSquared(front.position) > .8 ** 2
-        && node.position.distanceToSquared(front.position) < 2.2 ** 2 && canMove(front, node));
+        .filter(node => Math.abs(node.position.z + 64.16) < .4);
+      // Leave the centre of the alley open for the pickup and its approach.
+      const front = spots.find(node => node.position.x > -8.3);
+      const partner = front && spots.find(node => node.position.x < -9.9 && canMove(front, node));
       if (partner) {
         const duet = birds.filter(bird => bird.breed === 'common').slice(-2);
         duet.forEach((bird, index) => {

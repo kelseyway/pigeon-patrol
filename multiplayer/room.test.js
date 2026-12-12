@@ -375,6 +375,8 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
       const buskers = birds.filter(bird => bird.breed === 'busker');
       const alleyEye = new Vector3(-8.897, 1.620, -68.766);
       assert.equal(buskers.length, 2);
+      assert(buskers.some(bird => bird.position.x > alleyPickupPosition.x + .7));
+      assert(buskers.some(bird => bird.position.x < alleyPickupPosition.x - .7));
       for (const bird of buskers) {
         assert(bird.alive && !bird.jackpot && bird.state === 'ground');
         assert(map.ground.clear(bird.position) && map.sees(alleyEye, bird.position));
