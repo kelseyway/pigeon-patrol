@@ -4,9 +4,9 @@ import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import {
   createGrenadeBody, createGrenadeMotion, grenadeRadius, grenadeRechargeSeconds, grenadeStock, grenadeThrowInterval,
 } from '../walkthrough/grenade-motion.js';
-import { createFlightController } from '../walkthrough/pigeon-flight.js';
+import { createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
-import { rarePigeonFlag } from '../walkthrough/pigeon-variants.js';
+import { jackpotBonus, jackpotPigeonFlag, rarePigeonFlag } from '../walkthrough/pigeon-variants.js';
 import { eyeHeight, stepDoors, WalkingBody } from '../walkthrough/physics.js';
 import {
   angleUnit, arsenal, birdReward, birdStates, birdWords, buySeconds, coordinatesUnit,
@@ -31,10 +31,10 @@ export function createRoom(code, world) {
   const { collision, roomPhysics, doors, map, spawns } = world;
   const observer = new Object3D();
   const flight = createFlightController(map, observer);
-  const birds = map.zones.flatMap(zone => Array(Math.min(zone.count, zone.nodes.length)).fill(zone))
-    .map((zone, number) => {
+  const birds = pigeonSpawnSlots(map)
+    .map((slot, number) => {
       const rig = birdModels.bird(number);
-      return { ...rig, number, startZone: zone, position: rig.root.position, velocity: new Vector3() };
+      return { ...rig, ...slot, number, position: rig.root.position, velocity: new Vector3() };
     });
   const players = new Map();
   const grenades = new Map();
@@ -211,6 +211,10 @@ export function createRoom(code, world) {
     bird.state = 'down';
     bird.respawnAt = clock + 3.6 + Math.random() * 2;
     player.pigeons++;
+    if (bird.jackpot) {
+      player.pigeonBonus += jackpotBonus;
+      queue({ type: 'jackpot', player: player.id, bonus: jackpotBonus });
+    }
     if (phase === 'live') {
       player.roundPigeons++;
     }
@@ -449,6 +453,7 @@ export function createRoom(code, world) {
       roundPigeons: player.roundPigeons,
       ammo: equipped.ammo, reload: equipped.reloadAt > clock, health: player.health, credits: player.credits,
       eliminations: player.eliminations, deaths: player.deaths, pigeons: player.pigeons,
+      huntScore: player.pigeons + player.pigeonBonus,
       grenades: player.grenades, grenadeRecharge: Math.max(0, Math.ceil(player.grenadeRechargeAt - clock)),
     };
   }
@@ -459,13 +464,15 @@ export function createRoom(code, world) {
     let offset = 2;
     for (const bird of birds) {
       const { x, y, z } = bird.position;
+      const { yaw = 0, pitch = 0, bank = 0, phase = 0, fold = 0, quiet = 0 } = bird;
       const values = [
         quantize(x, coordinatesUnit), quantize(y, coordinatesUnit), quantize(z, coordinatesUnit),
-        quantize(angle(bird.yaw), angleUnit), quantize(bird.pitch, angleUnit), quantize(bird.bank, angleUnit),
-        quantize(MathUtils.euclideanModulo(bird.phase, tau), angleUnit),
-        quantize(bird.fold, angleUnit), quantize(bird.quiet ?? 0, angleUnit),
+        quantize(angle(yaw), angleUnit), quantize(pitch, angleUnit), quantize(bank, angleUnit),
+        quantize(MathUtils.euclideanModulo(phase, tau), angleUnit),
+        quantize(fold, angleUnit), quantize(quiet, angleUnit),
         birdStates.indexOf(bird.state),
-        Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1 | (bird.rare ? rarePigeonFlag : 0),
+        Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1
+          | (bird.rare ? rarePigeonFlag : 0) | (bird.jackpot ? jackpotPigeonFlag : 0),
       ];
       for (const value of values) {
         packet.writeInt16LE(value, offset);
@@ -500,7 +507,8 @@ export function createRoom(code, world) {
       const team = counts[0] <= counts[1] ? 0 : 1;
       const player = {
         id: randomUUID().slice(0, 8), name, team, socket, walk: new WalkingBody(collision, doors, roomPhysics),
-        primary: slot('sidearm'), health: 100, spawn: 0, credits: startingCredits, eliminations: 0, deaths: 0, pigeons: 0,
+        primary: slot('sidearm'), health: 100, spawn: 0, credits: startingCredits,
+        eliminations: 0, deaths: 0, pigeons: 0, pigeonBonus: 0,
       };
       players.set(player.id, player);
       emptySince = null;

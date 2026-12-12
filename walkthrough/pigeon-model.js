@@ -1,6 +1,6 @@
 import {
   BufferGeometry, CatmullRomCurve3, Color, DynamicDrawUsage, Float32BufferAttribute, Frustum,
-  InstancedMesh, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D,
+  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D,
   Sphere, SphereGeometry, SRGBColorSpace, TextureLoader, TubeGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -15,15 +15,36 @@ const neckFeathers = new MeshPhysicalMaterial({
 });
 const skin = new MeshStandardMaterial({ vertexColors: true, roughness: 0.61 });
 const glossy = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25 });
+const gold = new MeshBasicMaterial({ vertexColors: true, color: 0xffdc70 });
 const color = new Color();
 const featherSwatches = [[0, 1], [1, 1], [0, 0], [1, 0]];
 const toeOrigin = -0.143;
 const pigeonRadius = .43;
 const rareTint = new Color('#e7c8a3');
+const jackpotTint = new Color('#ffc23d');
+export const fatFootDrop = .045;
+
+function roundBelly() {
+  return oval([0, .011, .014], [.194, .175, .200], (x, y, z) => {
+    if (y > .27) {
+      return '#a0a8b7';
+    }
+    return z < -.2 || y < -.27 ? '#e1e5ea' : '#bec7d2';
+  }, 0, 32);
+}
+
+function crown() {
+  return join([
+    oval([0, .032, -.008], [.035, .010, .032], '#d8a443', undefined, 12),
+    oval([0, .066, -.006], [.012, .037, .013], '#fff0a5', undefined, 12),
+    ...[-1, 1].map(side => oval([side * .023, .053, -.005], [.012, .028, .013],
+      '#fbd474', undefined, 12)),
+  ]);
+}
 
 function pigeonBounds(bird) {
   const { x, y, z } = bird.root.scale;
-  return pigeonRadius * Math.max(x, y, z);
+  return (bird.rare ? .50 : pigeonRadius) * Math.max(x, y, z);
 }
 
 function coat(geometry, tint, swatch) {
@@ -293,7 +314,9 @@ function foot() {
   return join(parts);
 }
 
-export const perchHeight = -toeOrigin;
+export function perchHeight(bird) {
+  return -toeOrigin + (bird.rare ? fatFootDrop : 0);
+}
 
 export function createPigeonFlock(scene, count) {
   if (scene && !plumageMap) {
@@ -313,20 +336,22 @@ export function createPigeonFlock(scene, count) {
       .009, t => t > .66 ? '#676a70' : '#ccd2d7'));
   }
   const parts = [
-    [body(), plumage, 'root', true],
+    [body(), plumage, 'body', true],
     [oval([0, .026, -.074], [.044, .073, .047],
       (x, y, z) => z < -.18 && y > -.38 ? '#80b8a0' : y < .0 ? '#93749e' : '#96a7b1', 3, 26, -.21),
-    neckFeathers, 'root'],
+    neckFeathers, 'body'],
+    [roundBelly(), plumage, 'belly', true],
     [oval([0, .003, -.007], [.0345, .0329, .040],
       (_, y) => y > 0.30 ? '#b2bed0' : '#a1aab5', 0, 26), plumage, 'head', true],
     [face, skin, 'head'],
     [eyes, glossy, 'head'],
+    [crown(), gold, 'head', false, 'jackpot'],
     [join(tail), plumage, 'tail', true],
     [foot(), skin, 'feet'],
     [foldedWing(), plumage, 'folded', true],
     [mirrored(inner), plumage, 'left', true], [inner, plumage, 'right', true],
     [mirrored(outer), plumage, 'leftTip', true], [outer, plumage, 'rightTip', true],
-  ].map(([geometry, material, joint, varied]) => {
+  ].map(([geometry, material, joint, varied, variant]) => {
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
     const instances = new InstancedMesh(geometry, material, count);
@@ -335,7 +360,7 @@ export function createPigeonFlock(scene, count) {
     instances.frustumCulled = false;
     instances.instanceMatrix.setUsage(DynamicDrawUsage);
     scene?.add(instances);
-    return { instances, joint, varied, visible: 0 };
+    return { instances, joint, varied, variant, visible: 0 };
   });
   const clip = new Matrix4();
   const view = new Frustum();
@@ -348,6 +373,9 @@ export function createPigeonFlock(scene, count) {
       const root = new Object3D();
       root.rotation.order = 'YXZ';
       root.scale.setScalar(baseScale);
+      const body = new Object3D();
+      const belly = new Object3D();
+      belly.visible = false;
       const head = new Object3D();
       head.position.set(0, .087, -.105);
       const tail = new Object3D();
@@ -365,9 +393,9 @@ export function createPigeonFlock(scene, count) {
         return { shoulder, wrist, side };
       });
       const [left, right] = wings.map(wing => wing.shoulder);
-      root.add(head, tail, feet, folded, left, right);
+      root.add(body, belly, head, tail, feet, folded, left, right);
       const tint = new Color(['#edf0f5', '#faf5eb', '#dee5ec', '#b9c4d8', '#f5e4d1', '#fbfbff'][number % 6]);
-      return { root, baseScale, tint, joints: { root, head, tail, feet, folded, left, right,
+      return { root, baseScale, tint, joints: { body, belly, head, tail, feet, folded, left, right,
         leftTip: wings[0].wrist, rightTip: wings[1].wrist }, wings };
     },
     hit(bird, ray) {
@@ -376,8 +404,8 @@ export function createPigeonFlock(scene, count) {
       }
       bird.root.updateMatrixWorld();
       hits.length = 0;
-      for (const { instances, joint } of parts) {
-        if (!bird.joints[joint].visible) {
+      for (const { instances, joint, variant } of parts) {
+        if (!bird.joints[joint].visible || (variant && !bird[variant])) {
           continue;
         }
         target.geometry = instances.geometry;
@@ -402,12 +430,12 @@ export function createPigeonFlock(scene, count) {
         bird.root.updateMatrixWorld();
         for (const part of parts) {
           const joint = bird.joints[part.joint];
-          if (!joint.visible) {
+          if (!joint.visible || (part.variant && !bird[part.variant])) {
             continue;
           }
           part.instances.setMatrixAt(part.visible, joint.matrixWorld);
           if (part.varied) {
-            part.instances.setColorAt(part.visible, bird.rare ? rareTint : bird.tint);
+            part.instances.setColorAt(part.visible, bird.jackpot ? jackpotTint : bird.rare ? rareTint : bird.tint);
           }
           part.visible++;
         }

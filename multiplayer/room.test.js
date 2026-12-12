@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { Object3D, Vector3 } from 'three';
+import { Object3D, Raycaster, Vector3 } from 'three';
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
 import { bazooka } from '../walkthrough/bazooka-rules.js';
 import { birdWords, buySeconds, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight } from '../walkthrough/physics.js';
-import { rarePigeonFlag } from '../walkthrough/pigeon-variants.js';
+import { applyPigeonPose, createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
+import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
+import { jackpotBonus, jackpotPigeonFlag, rarePigeonFlag, setPigeonVariant } from '../walkthrough/pigeon-variants.js';
 
 function client() {
   const messages = [];
@@ -91,11 +93,83 @@ test('a live grenade shares damage, the blast and moving furniture with the room
   }
 });
 
-test('rare hits and bazooka progress are decided by the room', (t) => {
+test('jackpot pigeons spawn and patrol at eye level in the named meeting rooms', async () => {
+  const createWorld = await loadWorldTemplate();
+  const { map, roomPhysics } = await createWorld();
+  try {
+    const slots = pigeonSpawnSlots(map).filter(slot => slot.jackpotSlot);
+    assert.deepEqual(slots.map(slot => slot.startZone.name).sort(),
+      ['Boardroom A', 'Meeting H', 'Meeting Room B', 'Meeting Room E', 'Meeting Room O']);
+    const observer = new Object3D();
+    const flight = createFlightController(map, observer);
+    const models = createPigeonFlock(null, slots.length);
+    const birds = slots.map((slot, number) => {
+      const rig = models.bird(number);
+      return { ...rig, ...slot, number, position: rig.root.position, velocity: new Vector3() };
+    });
+    for (const bird of birds) {
+      flight.spawn(bird, 0, bird.startZone);
+      assert(bird.alive);
+      assert(map.spawnClear(bird.position, .29), bird.zone.name);
+      const start = bird.position.clone();
+      let furthest = 0;
+      const [west, east, south, north] = bird.startZone.bounds;
+      for (let tick = 1; tick <= 360; tick++) {
+        const now = tick / 30;
+        observer.position.copy(bird.position).x += .7;
+        flight.scare(bird, observer.position, now);
+        flight.update(bird, 1 / 30, now);
+        assert.equal(bird.zone, bird.startZone);
+        assert(bird.position.x > west + .25 && bird.position.x < east - .25, bird.zone.name);
+        assert(-bird.position.z > south + .25 && -bird.position.z < north - .25, bird.zone.name);
+        assert(bird.position.y - bird.floorY > 1.35 && bird.position.y - bird.floorY < 2.15, bird.zone.name);
+        assert(bird.velocity.length() <= 1.36, bird.zone.name);
+        furthest = Math.max(furthest, bird.position.distanceTo(start));
+      }
+      assert(furthest > 1, bird.zone.name);
+      bird.alive = false;
+      flight.refreshPopulation(birds);
+      flight.spawn(bird, 14);
+      assert(bird.alive);
+      assert.equal(bird.zone, bird.startZone);
+      assert(map.spawnClear(bird.position, .29), bird.zone.name);
+    }
+  } finally {
+    roomPhysics.dispose();
+  }
+});
+
+test('the fat belly and jackpot crown share the visible hit geometry', () => {
+  const models = createPigeonFlock(null, 1);
+  const rig = models.bird(0, 1);
+  const bird = { ...rig, number: 0, position: rig.root.position, state: 'perched',
+    yaw: 0, pitch: 0, bank: 0, phase: 0, fold: 1, quiet: 1 };
+  const ray = new Raycaster(new Vector3(.165, -.055, 2), new Vector3(0, 0, -1));
+  setPigeonVariant(bird, true, true);
+  applyPigeonPose(bird);
+  assert(Number.isFinite(models.hit(bird, ray)));
+  ray.ray.origin.set(0, .27, -2);
+  ray.ray.direction.z = 1;
+  assert(Number.isFinite(models.hit(bird, ray)));
+  setPigeonVariant(bird, true, false);
+  applyPigeonPose(bird);
+  assert.equal(models.hit(bird, ray), Infinity);
+  setPigeonVariant(bird, false, false);
+  applyPigeonPose(bird);
+  ray.ray.origin.set(.165, -.055, 2);
+  ray.ray.direction.z = -1;
+  assert.equal(models.hit(bird, ray), Infinity);
+});
+
+test('the room awards jackpot points once on a lethal hit and requires ten actual kills for the bazooka', (t) => {
   const random = t.mock.method(Math, 'random', () => .05);
   const nodes = Array.from({ length: 11 }, (_, i) => {
     const node = { position: new Vector3(i * 8, 1.5, 0), floor: 0 };
-    node.zone = { nodes: [node], count: 1 };
+    const jackpot = i === 0 || i === 10;
+    node.zone = { nodes: [node], count: 1, jackpot };
+    if (jackpot) {
+      node.patrol = [node];
+    }
     return node;
   });
   const collision = new Object3D();
@@ -103,7 +177,7 @@ test('rare hits and bazooka progress are decided by the room', (t) => {
     collision, doors: [],
     map: {
       zones: nodes.map(node => node.zone), edges: node => [node], nearest: () => [],
-      sweep: () => 0, surface: () => undefined,
+      sweep: () => 0, surface: () => undefined, spawnClear: () => true, clearSegment: () => true,
     },
     roomPhysics: {
       reset() {}, update() {}, dispose() {}, takeNetworkState() {},
@@ -117,7 +191,8 @@ test('rare hits and bazooka progress are decided by the room', (t) => {
   const state = () => amber.messages.findLast(message => message.type === 'state');
   const current = () => state().players.find(entry => entry.id === player.id);
   const latestFire = () => amber.messages.findLast(message => message.type === 'fire');
-  const rareInPacket = index => amber.packets.at(-1).readInt16LE(2 + (index * birdWords + 10) * 2) & rarePigeonFlag;
+  const flags = index => amber.packets.at(-1).readInt16LE(2 + (index * birdWords + 10) * 2);
+  const jackpots = () => amber.messages.filter(message => message.type === 'jackpot');
   const step = seconds => {
     room.tick(seconds);
     room.tick(0);
@@ -130,22 +205,26 @@ test('rare hits and bazooka progress are decided by the room', (t) => {
   }
 
   try {
-    assert(rareInPacket(0));
+    assert.equal(flags(0) & (rarePigeonFlag | jackpotPigeonFlag), rarePigeonFlag | jackpotPigeonFlag);
     for (let hit = 1; hit <= 3; hit++) {
       shoot(0);
       const [impact] = latestFire().paths;
       assert.equal(impact.rarePigeon, true);
       assert.equal(impact.downed, hit === 3);
       assert.equal(current().pigeons, Number(hit === 3));
+      assert.equal(current().huntScore, hit === 3 ? 1 + jackpotBonus : 0);
       assert.equal(current().roundPigeons, 0);
+      assert.equal(jackpots().length, Number(hit === 3));
     }
+    assert.deepEqual(jackpots()[0], { type: 'jackpot', player: player.id, bonus: jackpotBonus });
 
     random.mock.mockImplementation(() => .5);
-    const opponent = room.add(client(), 'Blue', '');
+    const blue = client();
+    const opponent = room.add(blue, 'Blue', '');
     step(.1);
     step(buySeconds + .01);
     assert.equal(state().phase, 'live');
-    assert.equal(rareInPacket(0), 0);
+    assert.equal(flags(0) & (rarePigeonFlag | jackpotPigeonFlag), jackpotPigeonFlag);
 
     for (let i = 0; i < 9; i++) {
       shoot(i);
@@ -153,7 +232,9 @@ test('rare hits and bazooka progress are decided by the room', (t) => {
     swap();
     step(0);
     assert.equal(current().roundPigeons, 9);
+    assert.equal(current().huntScore, 10 + 2 * jackpotBonus);
     assert.equal(current().bazookaUnlocked, false);
+    assert.equal(current().credits, 800 + 10 * 75);
     assert.equal(current().weapon, 'sidearm');
     shoot(9);
     assert.equal(current().roundPigeons, 10);
@@ -171,6 +252,10 @@ test('rare hits and bazooka progress are decided by the room', (t) => {
     assert.equal(blast.weapon, 'bazooka');
     assert.equal(blast.radius, bazooka.radius);
     assert.equal(blast.pigeonHits.length, 1);
+    assert.equal(jackpots().length, 3);
+    assert.equal(current().roundPigeons, 11);
+    assert.equal(current().huntScore, 12 + 3 * jackpotBonus);
+    assert.deepEqual(blue.messages.filter(message => message.type === 'jackpot'), jackpots().slice(1));
     assert.equal(current().ammo, 0);
 
     room.action(player, { type: 'reload' });

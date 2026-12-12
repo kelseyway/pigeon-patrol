@@ -5,9 +5,9 @@ import { createPigeonHitSound } from './game-audio.js';
 import { createGrenades } from './grenades.js';
 import { createMatchAvatars } from './match-avatars.js';
 import { angleUnit, arsenal, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
-import { applyPigeonPose, createFlightController, createFlightMap } from './pigeon-flight.js';
+import { applyPigeonPose, createFlightController, createFlightMap, pigeonSpawnSlots } from './pigeon-flight.js';
 import { createPigeonFlock } from './pigeon-model.js';
-import { rarePigeonFlag, setPigeonVariant } from './pigeon-variants.js';
+import { jackpotBonus, jackpotPigeonFlag, pigeonWingRate, rarePigeonFlag, setPigeonVariant } from './pigeon-variants.js';
 import { createRifle } from './rifle.js';
 
 const magazine = 30;
@@ -21,17 +21,18 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   const playRareHit = createPigeonHitSound();
   const map = createFlightMap(collider, metadata);
   const flight = createFlightController(map, camera);
-  const startZones = map.zones.flatMap(zone => Array(Math.min(zone.count, zone.nodes.length)).fill(zone));
-  const flock = createPigeonFlock(scene, Math.max(96, startZones.length));
+  const slots = pigeonSpawnSlots(map);
+  const flock = createPigeonFlock(scene, Math.max(96, slots.length));
   const avatars = createMatchAvatars(scene);
-  const birds = startZones.map((startZone, number) => {
-    const rig = flock.bird(number, .90 + Math.random() * .21);
+  const birds = slots.map((slot, number) => {
+    const rig = flock.bird(number);
     return {
-      ...rig, startZone, number, position: rig.root.position, velocity: new THREE.Vector3(),
+      ...rig, ...slot, number, position: rig.root.position, velocity: new THREE.Vector3(),
     };
   });
   let ammo;
   let kills;
+  let bonusPoints;
   let shooting;
   let cooldown;
   let reloadTime;
@@ -89,7 +90,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       if (self) {
         const activeBazooka = self.weapon === 'bazooka';
         ui.update({ online: true, alive: onlineAlive, ammo: self.ammo, reloading: self.reload,
-          kills: self.pigeons, eliminations: self.eliminations, health: self.health,
+          kills: self.pigeons, huntScore: self.huntScore, eliminations: self.eliminations, health: self.health,
           weaponName: activeBazooka ? bazooka.name : arsenal[self.weapon].name,
           bazookaEquipped: activeBazooka, bazookaKills: self.roundPigeons,
           grenades: self.grenades, grenadeRecharge: self.grenadeRecharge });
@@ -107,7 +108,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       const distance = bird.position.distanceToSquared(camera.position);
       if (distance < nearest) {
         nearest = distance;
-        next = bird.zone.name + (bird.zone.name === 'Stairwell'
+        next = (bird.jackpot ? 'Jackpot · ' : '') + bird.zone.name + (bird.zone.name === 'Stairwell'
           ? '' : bird.floorY > 0 ? ' · Upper floor' : ' · Ground floor');
       }
     }
@@ -115,7 +116,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       ammo: bazookaEquipped ? bazookaAmmo : ammo,
       reloading: (bazookaEquipped ? bazookaReloadTime : reloadTime) > 0,
       weaponName: bazookaEquipped ? bazooka.name : arsenal.carbine.name,
-      bazookaEquipped, kills, alive, next, health,
+      bazookaEquipped, kills, huntScore: kills + bonusPoints, alive, next, health,
       grenades: grenades.count, grenadeRecharge: grenades.rechargeTime,
     });
   }
@@ -236,8 +237,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       const phase = poses[offset + 6] / angleUnit;
       const flags = poses[offset + 10];
       const rare = Boolean(flags & rarePigeonFlag);
-      if (bird.rare !== rare) {
-        setPigeonVariant(bird, rare);
+      const jackpot = Boolean(flags & jackpotPigeonFlag);
+      if (bird.rare !== rare || bird.jackpot !== jackpot) {
+        setPigeonVariant(bird, rare, jackpot);
       }
       if (!bird.state || bird.state === 'down' || bird.position.distanceToSquared(bird.target) > 4) {
         bird.position.copy(bird.target);
@@ -260,6 +262,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   function receiveMatchEvent(event) {
+    if (event.type === 'jackpot' && event.player === network.identity.id) {
+      ui.jackpot(event.bonus);
+      return;
+    }
     if (event.type === 'damage' && event.id === network.identity.id) {
       ui.hurt();
     }
@@ -339,6 +345,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
 
   function killBird(bird, direction, explosive = false) {
     kills++;
+    if (bird.jackpot) {
+      bonusPoints += jackpotBonus;
+      ui.jackpot(jackpotBonus);
+    }
     bird.alive = false;
     bird.falling = true;
     bird.respawnAt = now + respawnDelay + Math.random() * 2.6;
@@ -446,6 +456,8 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     health = 100;
     respawnTime = 0;
     kills = 0;
+    bonusPoints = 0;
+    ui.clearJackpot();
     shooting = false;
     cooldown = reloadTime = now = hudTime = 0;
     trace.visible = false;
@@ -454,7 +466,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     flight.startSpawns();
     for (const bird of birds) {
       flight.spawn(bird, now, bird.startZone);
-      bird.root.visible = visible(bird);
+      bird.root.visible = bird.state !== 'down' && visible(bird);
     }
     flock.draw(birds, camera);
     stats();
@@ -490,12 +502,14 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       trace.visible = false;
       blood.reset();
       grenades.reset();
+      ui.clearJackpot();
       rifle.setWeapon(client?.self?.weapon || 'carbine');
       flock.draw([], camera);
     },
     receiveMatch(state, resetWorld) {
       if (resetWorld) {
         grenades.reset();
+        ui.clearJackpot();
         cooldown = 0;
         onlineReloading = undefined;
       }
@@ -560,7 +574,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         for (const bird of onlineBirds) {
           bird.position.lerp(bird.target, blend);
           bird.root.visible = bird.state !== 'down' && visible(bird);
-          bird.phase += dt * Math.PI * 2 * (bird.takeoff ? 9.15 : bird.state === 'landing' ? 6.35 : 7.5);
+          bird.phase += dt * Math.PI * 2 * pigeonWingRate(bird);
           if (bird.root.visible) {
             applyPigeonPose(bird);
           }
@@ -607,7 +621,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         } else if (bird.falling) {
           tumble(bird, dt);
         }
-        bird.root.visible = visible(bird);
+        bird.root.visible = bird.state !== 'down' && visible(bird);
       }
       flock.draw(birds, camera);
       updateEffects(dt, movement);

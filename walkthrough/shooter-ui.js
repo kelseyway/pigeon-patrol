@@ -29,9 +29,10 @@ export function createShooterUI() {
   const count = element('p', 'shooter-count');
   count.setAttribute('role', 'status');
   const tally = element('p', 'shooter-tally');
+  const score = element('p', 'shooter-score');
   const nextTarget = element('p', 'shooter-next');
   nextTarget.hidden = true;
-  objective.append(element('p', 'shooter-label', 'Pigeon hunt'), count, tally, nextTarget);
+  objective.append(element('p', 'shooter-label', 'Pigeon hunt'), count, tally, score, nextTarget);
   const healthHeading = element('p', 'shooter-health-heading');
   const healthValue = element('span', 'shooter-health-value');
   healthHeading.append(element('span', 'shooter-label', 'Health'), healthValue);
@@ -77,19 +78,32 @@ export function createShooterUI() {
   const deathDetail = element('span', '', 'Respawning in the lobby…');
   death.append(deathTitle, deathDetail);
 
-  hud.append(damage, reticle, objective, weapon, death);
+  const jackpot = element('p', 'shooter-jackpot');
+  jackpot.setAttribute('role', 'status');
+  jackpot.hidden = true;
+  hud.append(damage, reticle, objective, weapon, death, jackpot);
   document.body.append(hud);
 
   let resetHit;
+  let resetJackpot;
+  let shownBonus = 0;
   let damageAnimation;
   let lastHealth;
 
+  function clearJackpot() {
+    clearTimeout(resetJackpot);
+    shownBonus = 0;
+    jackpot.hidden = true;
+    reticle.classList.remove('shooter-jackpot-hit');
+  }
+
   return {
     update({ ammo, reloading, kills, alive, next, health, grenades, grenadeRecharge,
-      online, eliminations, weaponName, bazookaEquipped, bazookaKills = kills }) {
+      online, eliminations, weaponName, bazookaEquipped, bazookaKills = kills, huntScore = kills }) {
       setText(count, `${alive} live pigeon${alive === 1 ? '' : 's'}`);
       setText(tally, online ? `${eliminations} eliminations · ${kills} pigeons`
-        : `${kills} total kill${kills === 1 ? '' : 's'}`);
+        : `${kills} pigeon${kills === 1 ? '' : 's'} down`);
+      setText(score, `Hunt score · ${huntScore}`);
       setText(weaponLabel, weaponName || 'Ammo');
       setText(bazookaStatus, bazookaKills < bazookaUnlock
         ? `Bazooka unlock · ${bazookaKills} / ${bazookaUnlock} pigeons`
@@ -124,6 +138,15 @@ export function createShooterUI() {
     },
     show(visible) {
       hud.hidden = !visible;
+    },
+    clearJackpot,
+    jackpot(bonus) {
+      shownBonus += bonus;
+      jackpot.hidden = false;
+      setText(jackpot, `Jackpot! +${shownBonus} bonus points`);
+      reticle.classList.add('shooter-jackpot-hit');
+      clearTimeout(resetJackpot);
+      resetJackpot = setTimeout(clearJackpot, 2300);
     },
     hit() {
       reticle.classList.add('shooter-hit');

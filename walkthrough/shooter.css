@@ -31,6 +31,10 @@
   --ticks: #ffad87;
 }
 
+.shooter-jackpot-hit {
+  --ticks: #ffdc70;
+}
+
 .shooter-hit::after {
   position: absolute;
   inset: 4px;
@@ -76,7 +80,7 @@
   font-weight: 660;
 }
 
-.shooter-tally, .shooter-controls {
+.shooter-tally, .shooter-score, .shooter-controls {
   padding-top: 4px;
   color: var(--shooter-muted);
   font-size: 11px;
@@ -178,6 +182,21 @@
 
 .shooter-death strong { display: block; font-size: 21px; }
 .shooter-death span { display: block; margin-top: 7px; font-size: 13px; color: var(--shooter-muted); }
+
+.shooter-jackpot {
+  position: absolute;
+  top: calc(50% + 34px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  border: 1px solid #ffdc70b0;
+  border-radius: 5px;
+  background: var(--shooter-panel);
+  color: #ffdc70;
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+}
 
 @media (max-width: 500px) {
   .shooter-objective, .shooter-weapon {
