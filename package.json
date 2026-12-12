@@ -6,7 +6,8 @@
     "start": "node multiplayer/server.js",
     "test": "node --test multiplayer/room.test.js multiplayer/bird-buffs.test.js perf/metrics.test.js walkthrough/rocket-effects.test.js walkthrough/walking-gait.test.js",
     "perf": "node perf/run.js",
-    "perf:compare": "node perf/run.js --compare"
+    "perf:compare": "node perf/run.js --compare",
+    "visual:legs": "node visual/first-person-legs.js"
   },
   "engines": {
     "node": ">=20"

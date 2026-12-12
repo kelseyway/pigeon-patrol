@@ -23,6 +23,7 @@ import { loadBakedSurfaceLighting } from './surface-lighting.js';
 import { createWalkingGait } from './walking-gait.js';
 
 const $ = (id) => document.getElementById(id);
+const legsVisual = location.hostname === '127.0.0.1' && new URLSearchParams(location.search).get('visual') === 'legs';
 const menu = $('menu');
 const status = $('status');
 const keys = new Set();
@@ -253,7 +254,8 @@ function adaptResolution(time, interval, sample) {
 
 function draw(time) {
   const interval = previousFrame > 0 ? (time - previousFrame) / 1000 : 0;
-  const seconds = capture?.fixed ? 1 / 60 : Math.min(interval, 0.065);
+  const fixedFrame = legsVisual || capture?.fixed;
+  const seconds = fixedFrame ? 1 / 60 : Math.min(interval, 0.065);
   previousFrame = time;
   if (!playing) {
     return;
@@ -267,7 +269,7 @@ function draw(time) {
   if (!matchMenu.shopOpen) {
     yaw += (Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'))) * 1.8 * seconds;
   }
-  if (!capture?.fixed && Number.isFinite(lastSceneDraw) && document.visibilityState === 'visible') {
+  if (!fixedFrame && Number.isFinite(lastSceneDraw) && document.visibilityState === 'visible') {
     adaptResolution(time, interval, sample);
   }
   lastSceneDraw = time;
@@ -797,7 +799,13 @@ async function init() {
     });
     window.officePerformanceReady = true;
   }
-  renderer.setAnimationLoop(draw);
+  if (legsVisual) {
+    const { createLegsVisual } = await import('./legs-visual.js');
+    window.officeLegsVisual = createLegsVisual({ draw, renderScene, renderer, camera, root: playerLegs.root, physics,
+      getPose: () => ({ pitch, yaw, walkingPhase: gait.phase, grounded: physics.grounded, playing }) });
+  } else {
+    renderer.setAnimationLoop(draw);
+  }
 }
 
 init().catch(showError);

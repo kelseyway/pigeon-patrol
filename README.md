@@ -57,3 +57,6 @@ Third-party components and license notices are listed in [THIRD-PARTY.md](walkth
 
 <!-- performance commands from package.json and their agent runbook -->
 Use `npm run perf` to measure the office at 1080p. See [Performance testing](docs/performance.md) for browser setup, change-set comparisons and report interpretation.
+
+<!-- first-person legs visual command from package.json and its runbook -->
+Use `npm run visual:legs` to capture and check the first-person legs in Chromium. See [First-person legs visual checks](docs/first-person-legs.md) for setup and output.
