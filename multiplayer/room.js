@@ -7,7 +7,7 @@ import {
 } from '../walkthrough/grenade-motion.js';
 import { createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
-import { jackpotBonus, pigeonFlags } from '../walkthrough/pigeon-variants.js';
+import { jackpotBonus, pigeonFlags, sprinterSightRange } from '../walkthrough/pigeon-variants.js';
 import { eyeHeight, stepDoors, WalkingBody } from '../walkthrough/physics.js';
 import {
   angleUnit, arsenal, birdReward, birdStates, birdWords, buySeconds, coordinatesUnit,
@@ -640,8 +640,9 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
       for (const bird of birds) {
         if (bird.alive) {
           const lookout = bird.breed === 'lookout' && bird.state === 'perched';
-          const needsSight = lookout || bird.breed === 'loafer';
-          let closest = (lookout ? 3.4 : needsSight ? 2.05 : bird.breed === 'busker' ? 5 : 2) ** 2;
+          const sightRange = lookout ? 3.4 : bird.breed === 'loafer' ? 2.05
+            : bird.breed === 'sprinter' ? sprinterSightRange : 0;
+          let closest = (sightRange || (bird.breed === 'busker' ? 5 : 2)) ** 2;
           observer.position.copy(away);
           for (const player of players.values()) {
             if (!player.health) {
@@ -649,7 +650,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
             }
             sample.copy(player.walk.feet).y += eyeHeight;
             const squared = sample.distanceToSquared(bird.position);
-            if (squared < closest && (!needsSight || map.sees?.(sample, bird.position) !== false)) {
+            if (squared < closest && (!sightRange || map.sees?.(sample, bird.position) !== false)) {
               observer.position.copy(sample);
               closest = squared;
             }

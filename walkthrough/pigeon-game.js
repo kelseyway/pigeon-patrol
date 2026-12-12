@@ -80,7 +80,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   const blastDirection = new THREE.Vector3();
   const playerCenter = new THREE.Vector3();
   const cooPosition = new THREE.Vector3();
-  const cooOffset = new THREE.Vector3();
+  const soundOffset = new THREE.Vector3();
   const listenerRight = new THREE.Vector3();
   const lookDirection = new THREE.Vector3();
   const buffRemaining = key => network ? network.buffRemaining(key) : buffs.remaining(key, now);
@@ -405,9 +405,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   function soundCall(kind, point) {
-    const distance = camera.position.distanceTo(point);
-    if (distance < 10 && Math.abs(camera.position.y - point.y) < 3) {
-      playCall(kind, distance, !map.sees(camera.position, point));
+    const distance = soundOffset.subVectors(point, camera.position).length();
+    if (audible && distance < 10 && Math.abs(soundOffset.y) < 3) {
+      playCall(kind, distance, !map.sees(camera.position, point), soundPan(distance));
     }
   }
 
@@ -419,11 +419,15 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     if (!audible) {
       return;
     }
-    const distance = cooOffset.subVectors(point, camera.position).length();
+    const distance = soundOffset.subVectors(point, camera.position).length();
     if (distance < cooRange && map.clearSegment(camera.position, point, false, false, 0)) {
-      listenerRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      playCoo(distance, listenerRight.dot(cooOffset) / Math.max(1, distance));
+      playCoo(distance, soundPan(distance));
     }
+  }
+
+  function soundPan(distance) {
+    listenerRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    return listenerRight.dot(soundOffset) / Math.max(1, distance);
   }
 
   function hitBird(bird, direction, damage = 1, explosive = false) {

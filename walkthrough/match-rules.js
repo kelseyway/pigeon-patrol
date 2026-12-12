@@ -23,6 +23,6 @@ export const movementPace = (sprint, fleetFeet = false) => (sprint ? 4.1 : 2.75)
 
 // Nine pose values, state, flags (including breed), and a 16-bit flock ID.
 export const birdWords = 12;
-export const birdStates = ['flight', 'landing', 'perched', 'down', 'ground', 'running'];
+export const birdStates = ['flight', 'landing', 'perched', 'down', 'ground', 'running', 'frozen'];
 export const angleUnit = 2048;
 export const coordinatesUnit = 256;

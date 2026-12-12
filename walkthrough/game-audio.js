@@ -181,11 +181,11 @@ export function createPigeonCallSound() {
     }
   });
 
-  return (kind, distance, muffled) => {
+  return (kind, distance, muffled, pan) => {
     const range = kind === 'coo' ? 6.5 : 10;
     if (distance < range) {
       const level = (1 - distance / range) ** 2 * (muffled ? .35 : 1);
-      (kind === 'coo' ? coo : alarm)(level * (kind === 'coo' ? .36 : .48));
+      (kind === 'coo' ? coo : alarm)(level * (kind === 'coo' ? .36 : .48), pan);
     }
   };
 }

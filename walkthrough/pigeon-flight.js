@@ -237,7 +237,7 @@ export function applyPigeonPose(bird) {
   const { root, joints, wings } = bird;
   const perched = bird.state === 'perched';
   const landing = bird.state === 'landing';
-  const grounded = bird.state === 'ground' || bird.state === 'running';
+  const grounded = bird.state === 'ground' || bird.state === 'running' || bird.state === 'frozen';
   const running = bird.state === 'running';
   const quiet = bird.quiet ?? 0;
   const stroke = Math.sin(bird.phase);

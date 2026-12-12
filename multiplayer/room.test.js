@@ -8,6 +8,7 @@ import { loadWorldTemplate } from './world.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import { birdStates, birdWords, buySeconds, coordinatesUnit, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight } from '../walkthrough/physics.js';
+import { createPigeonBreeds } from '../walkthrough/pigeon-breeds.js';
 import { applyPigeonPose, createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
 import { jackpotBonus, jackpotPigeonFlag, pigeonBreeds, rarePigeonFlag, receivePigeonVariant } from '../walkthrough/pigeon-variants.js';
@@ -155,6 +156,7 @@ test('a live grenade shares damage, the blast and moving furniture with the room
     const currentOffice = late.messages[0].state.office;
     assert(currentOffice.glass.length > 0);
     assert.deepEqual(new Map(currentOffice.props.map(pose => [pose[0], pose])), poses);
+    assert.deepEqual(late.packets[0], blue.packets.at(-1));
 
     advance(resultsSeconds);
     assert.equal(blue.messages.at(-1).phase, 'buy');
@@ -293,8 +295,15 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
       const routes = movingFlock.map(bird => bird.groundPath);
       assert(routes.every(route => route.length > 0));
       assert.equal(movingFlock.filter(bird => bird.groundAhead === null).length, 1);
+      for (const bird of movingFlock) {
+        const phase = bird.phase;
+        flight.update(bird, 1 / 30, now + 14.2);
+        assert.equal(bird.state, 'frozen');
+        assert.equal(bird.phase, phase);
+        assert(bird.position.equals(start.get(bird)));
+      }
       const moved = new Set();
-      for (let tick = 1; tick <= 360; tick++) {
+      for (let tick = 7; tick <= 360; tick++) {
         for (const bird of movingFlock) {
           flight.update(bird, 1 / 30, now + 14 + tick / 30);
           assert(bird.velocity.length() <= .841);
@@ -346,6 +355,32 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
   } finally {
     roomPhysics.dispose();
   }
+});
+
+test('an approached Sprinter takes the nearest safe bend out of sight and pauses', () => {
+  const nodes = [[0, 0], [1, 0], [1, 1], [1, 2], [-1, 0], [-1, 1]].map(([i, j]) => ({
+    i, j, position: new Vector3(i * .66, .21, j * .66), edges: [],
+  }));
+  for (const [a, b] of [[0, 1], [1, 2], [2, 3], [0, 4], [4, 5]]) {
+    nodes[a].edges.push(nodes[b]);
+    nodes[b].edges.push(nodes[a]);
+  }
+  const ground = { routes: () => nodes, clear: () => true, path: () => true };
+  const breeds = createPigeonBreeds(ground, () => 0, () => {}, () => {});
+  const bird = { breed: 'sprinter', position: new Vector3(), velocity: new Vector3() };
+  breeds.spawn(bird, 0);
+  const observer = new Vector3(0, eyeHeight, -.4);
+  breeds.update(bird, .05, .05, observer, () => false);
+  assert.equal(bird.state, 'ground');
+  breeds.update(bird, .05, .1, observer, (_, to) => to.x <= 0 || to.z === 0);
+  assert.equal(bird.state, 'running');
+  assert.deepEqual(bird.groundPath, nodes.slice(1, 3));
+  for (let tick = 3; tick <= 12; tick++) {
+    breeds.update(bird, .05, tick * .05, observer, (_, to) => to.x <= 0 || to.z === 0);
+  }
+  assert.equal(bird.state, 'ground');
+  assert(bird.position.equals(nodes[2].position));
+  assert.equal(bird.velocity.lengthSq(), 0);
 });
 
 test('a fat Loafer retains the belly hit geometry and clears its breed pose when reused', () => {

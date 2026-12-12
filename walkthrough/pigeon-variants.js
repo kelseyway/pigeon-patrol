@@ -4,6 +4,7 @@ export const jackpotBonus = 2;
 export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout', 'busker'];
 export const isGroundBreed = breed => breed === 'loafer' || breed === 'sprinter' || breed === 'busker';
 export const pigeonStandHeight = .21;
+export const sprinterSightRange = 2;
 
 export function pigeonFlags(bird) {
   return Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1
@@ -49,6 +50,9 @@ export function rollPigeonVariant(bird, random) {
 }
 
 export function pigeonWingRate(bird) {
+  if (bird.state === 'frozen') {
+    return 0;
+  }
   if (bird.state === 'ground') {
     return bird.breed === 'busker' ? 1.8 : .45;
   }
