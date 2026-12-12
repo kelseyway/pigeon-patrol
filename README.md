@@ -34,3 +34,6 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name,
 Use `npm start -- --local` to restrict the server to this computer. Run `npm test` to check the multiplayer room logic.
 
 Third-party components and license notices are listed in [THIRD-PARTY.md](walkthrough/THIRD-PARTY.md).
+
+<!-- performance commands from package.json and their agent runbook -->
+Use `npm run perf` to measure the office at 1080p. See [Performance testing](docs/performance.md) for browser setup, change-set comparisons and report interpretation.
