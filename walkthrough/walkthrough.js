@@ -37,6 +37,7 @@ const renderBudget = createRenderBudget();
 let renderer;
 let rendering;
 let gpuTimer;
+let capture;
 let updateVisibility;
 let updateFixtureLights;
 let updateLocalFixtures;
@@ -216,8 +217,7 @@ function updateInteraction() {
   }
 }
 
-function adaptResolution(time, interval) {
-  const sample = gpuTimer?.read();
+function adaptResolution(time, interval, sample) {
   const ceiling = Math.min(devicePixelRatio, highQuality ? 1.25 : 1);
   const quality = renderBudget.update(time, interval, sample, sizeScale, effectsScale, highQuality, ceiling);
   if (!quality) {
@@ -236,11 +236,13 @@ function adaptResolution(time, interval) {
 
 function draw(time) {
   const interval = previousFrame > 0 ? (time - previousFrame) / 1000 : 0;
-  const seconds = Math.min(interval, 0.065);
+  const seconds = capture?.fixed ? 1 / 60 : Math.min(interval, 0.065);
   previousFrame = time;
   if (!playing) {
     return;
   }
+  const sample = gpuTimer?.read();
+  capture?.begin(sample);
   const moving = game.alive && (!match.identity || (match.canMove && !matchMenu.shopOpen));
   const side = moving ? Number(keys.has('KeyD')) - Number(keys.has('KeyA')) : 0;
   const forward = moving ? Number(keys.has('KeyW') || keys.has('ArrowUp'))
@@ -248,8 +250,8 @@ function draw(time) {
   if (!matchMenu.shopOpen) {
     yaw += (Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'))) * 1.8 * seconds;
   }
-  if (Number.isFinite(lastSceneDraw) && document.visibilityState === 'visible') {
-    adaptResolution(time, interval);
+  if (!capture?.fixed && Number.isFinite(lastSceneDraw) && document.visibilityState === 'visible') {
+    adaptResolution(time, interval, sample);
   }
   lastSceneDraw = time;
   const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -270,18 +272,21 @@ function draw(time) {
   updateCamera();
   roomPhysics.update(seconds, physics.feet);
   game.update(seconds, Math.min(1, Math.abs(side) + Math.abs(forward)) * pace / sprintPace);
+  capture?.simulationDone();
   if (time >= nextHud) {
     nextHud = time + 150;
     updateLights();
     updateLocation();
     updateInteraction();
   }
+  capture?.renderingStart();
   gpuTimer?.begin();
   try {
     renderScene();
   } finally {
     gpuTimer?.end();
   }
+  if (capture?.end(interval, effectsScale)) renderer.setAnimationLoop(null);
 }
 
 function pause() {
@@ -709,6 +714,19 @@ async function init() {
   $('load-state').hidden = true;
   $('menu-actions').hidden = false;
   menu.classList.remove('loading');
+  const scenario = new URLSearchParams(location.search).get('benchmark');
+  if (location.hostname === '127.0.0.1' && ['office', 'stairs', 'destruction', 'adaptive'].includes(scenario)) {
+    const { createCapture } = await import('./performance-capture.js');
+    const banquette = metadata.destructible_furniture.find(item => item.id === 17);
+    const [min, max] = banquette.bounds_blender_xyz_m.map(scenePoint);
+    const origin = min.lerp(max, 0.5);
+    capture = createCapture({ renderer, gpuTimer, scenario, route: steps.map(scenePoint), body: physics,
+      aim(a, b) { yaw = Math.atan2(a.x - b.x, a.z - b.z); },
+      blast() { roomPhysics.explode(origin, 3, 12345); },
+      destroyed() { return destruction.isDestroyed(banquette.id); },
+    });
+    window.officePerformanceReady = true;
+  }
   renderer.setAnimationLoop(draw);
 }
 

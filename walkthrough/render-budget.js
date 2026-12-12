@@ -11,14 +11,17 @@ export function createGpuTimer(gl) {
   let active;
   let latest;
   let frameNumber = 0;
+  let disjointCount = 0;
 
   return {
+    get disjointCount() { return disjointCount; },
     read() {
       frameNumber++;
       const oldest = pending[0];
       if (oldest && frameNumber - oldest.frame >= 3
           && gl.getQueryParameter(oldest.query, gl.QUERY_RESULT_AVAILABLE)) {
         if (gl.getParameter(extension.GPU_DISJOINT_EXT)) {
+          disjointCount++;
           this.reset();
         } else {
           pending.shift();
