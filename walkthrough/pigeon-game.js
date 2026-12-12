@@ -22,7 +22,7 @@ const soloCarbine = { ...weaponRules('carbine'), interval: .105, reload: 1.35, s
 const respawnDelay = 3.5;
 const up = new THREE.Vector3(0, 1, 0);
 
-export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn,
+export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn, onWeaponVisual,
   map = createFlightMap(collider, metadata), slots = pigeonSpawnSlots(map), flightController }) {
   const rifle = createRifle();
   const pickup = createAlleyPickup(scene);
@@ -603,6 +603,19 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   reset();
+  onWeaponVisual?.({
+    scene: rifle.scene,
+    camera: rifle.camera,
+    giveWeapons() {
+      loadout.shotgun ??= weaponSlot('alleyShotgun');
+      kills = bazookaUnlock;
+      stats();
+    },
+    readWeapon() {
+      const { weapon, ammo, reloadAt } = activeWeaponSlot(loadout);
+      return { weapon, ammo, reloading: reloadAt > now, rockets: rockets.size };
+    },
+  });
   return {
     reset,
     reload,

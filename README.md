@@ -67,3 +67,6 @@ Use `npm run perf` to measure the office at 1080p. See [Performance testing](doc
 
 <!-- first-person legs visual command from package.json and its runbook -->
 Use `npm run visual:legs` to capture and check the first-person legs in Chromium. See [First-person legs visual checks](docs/first-person-legs.md) for setup and output.
+
+<!-- first-person hands visual command from package.json and its runbook -->
+Use `npm run visual:hands` to capture and check both weapon grips in headless Chromium. See [First-person hand visual checks](docs/first-person-hands.md) for poses and output.

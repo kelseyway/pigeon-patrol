@@ -23,7 +23,8 @@ import { loadBakedSurfaceLighting } from './surface-lighting.js';
 import { createWalkingGait } from './walking-gait.js';
 
 const $ = (id) => document.getElementById(id);
-const legsVisual = location.hostname === '127.0.0.1' && new URLSearchParams(location.search).get('visual') === 'legs';
+const visualMode = location.hostname === '127.0.0.1' ? new URLSearchParams(location.search).get('visual') : null;
+const manualFrames = visualMode === 'legs' || visualMode === 'hands';
 const menu = $('menu');
 const status = $('status');
 const keys = new Set();
@@ -254,7 +255,7 @@ function adaptResolution(time, interval, sample) {
 
 function draw(time) {
   const interval = previousFrame > 0 ? (time - previousFrame) / 1000 : 0;
-  const fixedFrame = legsVisual || capture?.fixed;
+  const fixedFrame = manualFrames || capture?.fixed;
   const seconds = fixedFrame ? 1 / 60 : Math.min(interval, 0.065);
   previousFrame = time;
   if (!playing) {
@@ -776,9 +777,11 @@ async function init() {
   await updateFixtureLights.ready;
   useDestination('lower');
   const shooterUI = createShooterUI();
+  let weaponVisual;
   game = createPigeonGame({
     scene, camera, collider, metadata, ui: shooterUI, roomPhysics,
     onRespawn: () => useDestination('lower'),
+    onWeaponVisual: visualMode === 'hands' ? visual => { weaponVisual = visual; } : undefined,
   });
   game.resize(renderer.domElement.height);
   await roomPhysics.prepareRendering(async (objects) => {
@@ -806,10 +809,13 @@ async function init() {
     });
     window.officePerformanceReady = true;
   }
-  if (legsVisual) {
+  if (visualMode === 'legs') {
     const { createLegsVisual } = await import('./legs-visual.js');
     window.officeLegsVisual = createLegsVisual({ draw, renderScene, renderer, camera, root: playerLegs.root, physics,
       getPose: () => ({ walkingPhase: gait.phase, grounded: physics.grounded, playing }) });
+  } else if (weaponVisual) {
+    const { createHandsVisual } = await import('./hands-visual.js');
+    window.officeHandsVisual = createHandsVisual({ draw, renderScene, renderer, ...weaponVisual });
   } else {
     renderer.setAnimationLoop(draw);
   }
