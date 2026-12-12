@@ -5,6 +5,7 @@ import { cooRange, createBirdBuffs, hasBottomlessMagazine } from './bird-buffs.j
 import { createBloodEffects } from './blood-effects.js';
 import { createPigeonCallSound, createPigeonCooSound, createPigeonHitSound } from './game-audio.js';
 import { createGrenades } from './grenades.js';
+import { createJackpotGlints } from './jackpot-glints.js';
 import { createMatchAvatars } from './match-avatars.js';
 import { angleUnit, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
 import { applyPigeonPose, createFlightController, createFlightMap, pigeonSpawnSlots } from './pigeon-flight.js';
@@ -37,6 +38,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   const callPoint = new THREE.Vector3();
   const flight = flightController ?? createFlightController(map, camera, { onCall: (kind, bird) => soundCall(kind, bird.position) });
   const flock = createPigeonFlock(scene, Math.max(96, slots.length));
+  const jackpotGlints = createJackpotGlints(scene, camera, map);
   const avatars = createMatchAvatars(scene);
   const birds = slots.map((slot, number) => {
     const rig = flock.bird(number);
@@ -584,6 +586,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     kills = 0;
     bonusPoints = 0;
     buffs.reset();
+    jackpotGlints.clear();
     ui.clearJackpot();
     ui.clearShotgunCollected();
     shooting = false;
@@ -665,6 +668,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       onlineAlive = 0;
       onlineReloading = undefined;
       avatars.clear();
+      jackpotGlints.clear();
       shooting = false;
       cooldown = 0;
       trace.visible = false;
@@ -680,6 +684,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     },
     receiveMatch(state, resetWorld) {
       if (resetWorld) {
+        jackpotGlints.clear();
         onlineBirds = [];
         onlineAlive = 0;
         grenades.reset();
@@ -745,11 +750,12 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       rocketEffects.setAudible(visible);
       ui.show(visible);
       if (!visible) {
+        jackpotGlints.clear();
         shooting = false;
       }
     },
     refreshTargets() { stats(); },
-    update(dt, movement) {
+    update(dt, movement, feetY) {
       now += dt;
       cooldown = Math.max(0, cooldown - dt);
       updatePickup();
@@ -765,6 +771,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
           }
         }
         flock.draw(onlineBirds, camera);
+        if (audible) jackpotGlints.update(onlineBirds, feetY, now);
         avatars.update(dt, camera);
         updateEffects(dt, movement);
         if (now > hudTime) {
@@ -822,6 +829,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         }
       }
       flock.draw(birds, camera);
+      if (audible) jackpotGlints.update(birds, feetY, now);
       updateEffects(dt, movement);
       if (now > hudTime) {
         hudTime = now + 0.23;

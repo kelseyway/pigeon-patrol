@@ -201,7 +201,7 @@ export function createShooterUI() {
     jackpot(bonus) {
       shownBonus += bonus;
       jackpot.hidden = false;
-      setText(jackpot, `Jackpot! +${shownBonus} bonus points`);
+      setText(jackpot, `Medlo Pigeon jackpot! +${shownBonus} bonus points`);
       reticle.classList.add('shooter-jackpot-hit');
       clearTimeout(resetJackpot);
       resetJackpot = setTimeout(clearJackpot, 2300);

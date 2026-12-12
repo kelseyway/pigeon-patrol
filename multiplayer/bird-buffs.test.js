@@ -4,11 +4,11 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Rayc
 import { createRoom } from './room.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import { createMatchClient } from '../walkthrough/match-client.js';
-import { arsenal, buySeconds, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
+import { arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight } from '../walkthrough/physics.js';
 import { createPigeonGame } from '../walkthrough/pigeon-game.js';
 import { createFlightController } from '../walkthrough/pigeon-flight.js';
-import { setPigeonVariant } from '../walkthrough/pigeon-variants.js';
+import { pigeonFlags, setPigeonVariant } from '../walkthrough/pigeon-variants.js';
 import { createShooterUI } from '../walkthrough/shooter-ui.js';
 import { alleyPickupPosition, alleyShotgun } from '../walkthrough/weapon-rules.js';
 
@@ -38,6 +38,7 @@ function fixture(t, birds, withWall = false) {
   const ray = new Raycaster();
   const direction = new Vector3();
   const map = {
+    upper: 3.73,
     zones: slots.map(slot => slot.startZone), edges: node => [node], nearest: () => [],
     sweep: () => 0, surface: () => undefined, spawnClear: () => true,
     clearSegment(from, to) {
@@ -463,6 +464,107 @@ test('solo pickup reaches the HUD and viewmodel with pump, spread, independent r
   assert.equal(magazine.textContent, '30');
   assert.equal(pickup.visible, true);
   assert.equal(trails.visible, false);
+});
+
+test('Medlo Pigeon glints follow living visible flocks in solo and LAN', t => {
+  const document = stubDocument(t);
+  const world = fixture(t, [['loafer', 0, 0, 11], ['loafer', 1, 0, 11], ['common', 2, 0, 12]], true);
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, eyeHeight, 5);
+  camera.updateMatrixWorld();
+  const scene = new Scene();
+  const ui = createShooterUI();
+  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene, ui });
+  const group = scene.getObjectByName('Medlo Pigeon jackpot glints');
+  const notice = document.body.children[0].children.find(child => child.className === 'shooter-jackpot');
+  const visible = () => group.children.filter(glint => glint.visible);
+  const update = (feetY = 0) => game.update(.1, 0, feetY);
+  game.show(true);
+  update();
+  assert.equal(visible().length, 1);
+  const [glint] = visible();
+  assert.equal(glint.material.depthTest, true);
+  assert.equal(glint.material.depthWrite, false);
+  const start = glint.position.clone();
+  update();
+  assert.equal(visible()[0], glint);
+  assert.notDeepEqual(glint.position, start);
+  camera.rotation.y = Math.PI;
+  camera.updateMatrixWorld();
+  update();
+  assert.equal(visible().length, 0);
+  camera.rotation.y = 0;
+  camera.updateMatrixWorld();
+
+  const wall = world.collision.children[1];
+  wall.position.set(.5, 1.5, 2);
+  wall.geometry = new BoxGeometry(4, 3, .1);
+  wall.updateMatrixWorld();
+  update();
+  assert.equal(visible().length, 0);
+  wall.position.x = 6;
+  wall.updateMatrixWorld();
+  update(world.map.upper);
+  assert.equal(visible().length, 0);
+  update();
+  assert.equal(visible()[0], glint);
+
+  const shot = x => {
+    camera.position.x = x;
+    camera.updateMatrixWorld();
+    game.setShooting(true);
+    game.setShooting(false);
+    update();
+    update();
+  };
+  shot(0);
+  assert.equal(notice.textContent, 'Medlo Pigeon jackpot! +2 bonus points');
+  assert.equal(visible()[0], glint);
+  assert(glint.position.x > .8);
+  shot(1);
+  assert.equal(visible().length, 0);
+
+  const client = { identity: { id: 'self' }, self: { weapon: 'carbine', health: 100 }, buffRemaining: () => 0 };
+  game.setMatch(client);
+  assert.equal(group.children.length, 0);
+  const packet = (first, second) => {
+    const poses = new Int16Array(birdWords * 3);
+    for (const [index, [flockId, state, y]] of [first, second, [0, 'ground', eyeHeight]].entries()) {
+      const offset = index * birdWords;
+      poses[offset] = Math.round(index * coordinatesUnit);
+      poses[offset + 1] = Math.round(y * coordinatesUnit);
+      poses[offset + 9] = birdStates.indexOf(state);
+      poses[offset + 10] = pigeonFlags({ breed: flockId ? 'loafer' : 'common', jackpot: Boolean(flockId) });
+      poses[offset + 11] = flockId;
+    }
+    game.receiveBirds(poses);
+    update();
+  };
+  const live = [65535, 'ground', eyeHeight];
+  const down = [65535, 'down', eyeHeight];
+  packet(live, live);
+  assert.equal(visible().length, 1);
+  const [onlineGlint] = visible();
+  packet(live, [12, 'ground', eyeHeight]);
+  assert.equal(visible().length, 2);
+  packet(down, live);
+  assert.equal(visible()[0], onlineGlint);
+  packet(down, [65535, 'ground', world.map.upper + .21]);
+  assert.equal(visible().length, 0);
+  packet(down, down);
+  assert.equal(visible().length, 0);
+  game.receiveMatchEvent({ type: 'jackpot', player: 'self', bonus: 2 });
+  assert.equal(notice.textContent, 'Medlo Pigeon jackpot! +2 bonus points');
+  packet(live, live);
+  game.show(false);
+  assert.equal(group.children.length, 0);
+  game.show(true);
+  update();
+  assert.equal(visible().length, 1);
+  game.setMatch(null);
+  game.reset();
+  update();
+  assert.equal(visible().length, 1);
 });
 
 test('the multiplayer client predicts with only its authoritative buff time and expires between snapshots', t => {
