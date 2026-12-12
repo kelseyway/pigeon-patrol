@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, CanvasTexture, CapsuleGeometry, Group, MathUtils, Mesh, MeshStandardMaterial,
+  BoxGeometry, CanvasTexture, CapsuleGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
 } from 'three';
 
@@ -13,6 +13,8 @@ const visor = new MeshStandardMaterial({ color: 0x18222a, roughness: .42, metaln
 const metal = new MeshStandardMaterial({ color: 0x33383b, roughness: .56, metalness: .48 });
 const block = new BoxGeometry();
 const joint = new CapsuleGeometry(.5, .65, 6, 8);
+const launcherTube = new CylinderGeometry(.5, .5, 1, 12).rotateX(Math.PI / 2);
+const weaponLength = { sidearm: .54, compact: .74, carbine: 1, scatter: 1.19, bazooka: 1 };
 const ball = new SphereGeometry(.5, 12, 10);
 
 function piece(parent, geometry, material, x, y, z, w, h, d) {
@@ -66,9 +68,16 @@ function playerModel(player) {
   const weapon = new Group();
   torso.add(weapon);
   weapon.position.set(.19, .01, -.37);
-  const upper = piece(weapon, block, metal, 0, 0, -.19, .083, .095, .40);
-  piece(weapon, block, visor, 0, -.082, -.11, .076, .12, .13);
-  piece(weapon, block, metal, 0, .053, -.43, .045, .046, .19);
+  const primary = new Group();
+  weapon.add(primary);
+  const upper = piece(primary, block, metal, 0, 0, -.19, .083, .095, .40);
+  piece(primary, block, visor, 0, -.082, -.11, .076, .12, .13);
+  piece(primary, block, metal, 0, .053, -.43, .045, .046, .19);
+  const launcher = new Group();
+  weapon.add(launcher);
+  piece(launcher, launcherTube, helmet, 0, .10, -.12, .17, .17, .78);
+  piece(launcher, launcherTube, rubber, 0, .10, -.50, .20, .20, .08);
+  launcher.visible = false;
   const legs = [];
   for (const sign of [-1, 1]) {
     const leg = new Group();
@@ -90,7 +99,7 @@ function playerModel(player) {
   const plate = nameplate(player.name, player.team);
   root.add(plate);
   return {
-    root, head, weapon, upper, legs, plate,
+    root, head, weapon, primary, launcher, upper, legs, plate,
     target: new Vector3().fromArray(player.p), yaw: player.yaw, pitch: 0,
     spawn: player.spawn, step: 0, alive: true, fireTime: 0,
   };
@@ -126,8 +135,9 @@ export function createMatchAvatars(scene) {
         avatar.alive = Boolean(player.health);
         avatar.yaw = player.yaw;
         avatar.pitch = player.pitch;
-        const length = { sidearm: .54, compact: .74, carbine: 1, scatter: 1.19 }[player.weapon];
-        avatar.weapon.scale.z = length;
+        avatar.launcher.visible = player.weapon === 'bazooka';
+        avatar.primary.visible = !avatar.launcher.visible;
+        avatar.weapon.scale.z = weaponLength[player.weapon] ?? 1;
         avatar.upper.scale.y = player.weapon === 'scatter' ? .13 : .095;
         if (avatar.spawn !== player.spawn) {
           avatar.spawn = player.spawn;
