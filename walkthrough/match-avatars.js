@@ -2,6 +2,7 @@ import {
   BoxGeometry, CanvasTexture, CapsuleGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
 } from 'three';
+import { createAlleyShotgunModel } from './alley-shotgun.js';
 
 const colors = [0xb57a3b, 0x467f96];
 const uniform = colors.map(color => new MeshStandardMaterial({ color, roughness: .83 }));
@@ -112,6 +113,7 @@ export function createMatchAvatars(scene) {
     scene.remove(avatar.root);
     avatar.plate.material.map.dispose();
     avatar.plate.material.dispose();
+    avatar.shotgun?.traverse(part => part.geometry?.dispose());
     avatars.delete(id);
   }
 
@@ -135,8 +137,14 @@ export function createMatchAvatars(scene) {
         avatar.alive = Boolean(player.health);
         avatar.yaw = player.yaw;
         avatar.pitch = player.pitch;
+        const hasShotgunEquipped = player.weapon === 'alleyShotgun';
+        if (hasShotgunEquipped && !avatar.shotgun) {
+          avatar.shotgun = createAlleyShotgunModel().root;
+          avatar.weapon.add(avatar.shotgun);
+        }
+        if (avatar.shotgun) avatar.shotgun.visible = hasShotgunEquipped;
         avatar.launcher.visible = player.weapon === 'bazooka';
-        avatar.primary.visible = !avatar.launcher.visible;
+        avatar.primary.visible = !avatar.launcher.visible && !hasShotgunEquipped;
         avatar.weapon.scale.z = weaponLength[player.weapon] ?? 1;
         avatar.upper.scale.y = player.weapon === 'scatter' ? .13 : .095;
         if (avatar.spawn !== player.spawn) {

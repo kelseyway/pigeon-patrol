@@ -102,6 +102,8 @@ export function createMatchClient(handlers) {
     fire(yaw, pitch) { send({ type: 'fire', yaw, pitch }); },
     reload() { send({ type: 'reload' }); },
     swapWeapon() { send({ type: 'swapWeapon' }); },
+    pickupShotgun(yaw, pitch) { send({ type: 'pickupShotgun', yaw, pitch }); },
+    selectFieldWeapon(slot) { send({ type: 'selectFieldWeapon', slot }); },
     throwGrenade(yaw, pitch) { send({ type: 'throw', yaw, pitch }); },
     door(yaw, pitch) { send({ type: 'door', yaw, pitch }); },
     buy(weapon) { send({ type: 'buy', weapon }); },
@@ -254,7 +256,7 @@ export function createMatchMenu(onConnect, onLeave, onBuy, onReturn) {
         }));
       }
       for (const [key, { button, price }] of shopButtons) {
-        const equipped = key === self.weapon;
+        const equipped = key === self.primaryWeapon;
         button.disabled = equipped || self.credits < arsenal[key].cost;
         text(price, equipped ? 'Equipped' : '$' + arsenal[key].cost);
       }

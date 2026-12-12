@@ -5,7 +5,9 @@ import {
   SpriteMaterial, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createAlleyShotgunAudio, createAlleyShotgunModel } from './alley-shotgun.js';
 import { createGameSound } from './game-audio.js';
+import { alleyShotgun } from './weapon-rules.js';
 
 function makeViewmodel() {
   const mesh = new Group();
@@ -293,6 +295,9 @@ export function createRifle() {
   scene.add(key, rim);
   const playShot = shotSound();
   const playLaunch = shotSound(true);
+  const alleyAudio = createAlleyShotgunAudio();
+  let alleyModel;
+  let pumpElapsed = alleyShotgun.pumpEnd;
   let translation = 0;
   let rotation = 0;
   let flashRemaining = 0;
@@ -301,16 +306,47 @@ export function createRifle() {
   let stride = 0;
   let pulse = 0;
 
+  function animateAlleyShotgun(seconds) {
+    const { pump, shell } = alleyModel;
+    const { pumpStart, pumpBack, pumpEnd, reload: duration } = alleyShotgun;
+    const previous = pumpElapsed;
+    pumpElapsed = Math.min(pumpEnd, previous + seconds);
+    if (previous < pumpStart && pumpElapsed >= pumpStart) alleyAudio.open();
+    if (previous < pumpEnd && pumpElapsed >= pumpEnd) alleyAudio.close();
+    const slide = pumpElapsed < pumpBack ? (pumpElapsed - pumpStart) / (pumpBack - pumpStart)
+      : (pumpEnd - pumpElapsed) / (pumpEnd - pumpBack);
+    const stroke = Math.max(0, slide);
+    pump.position.z = .13 * stroke;
+    const insertion = duration - reloadRemaining;
+    shell.visible = reloadRemaining > 0 && insertion > .38 && insertion < 1.16;
+    if (shell.visible) {
+      const feed = (insertion - .38) / .78;
+      shell.position.set(-.13 + feed * .104, -.18 + feed * .113, -.071);
+      shell.rotation.set(.53, -.7 + feed * .7, .42);
+    } else if (pumpElapsed >= pumpBack && pumpElapsed < pumpEnd) {
+      const eject = (pumpElapsed - pumpBack) / (pumpEnd - pumpBack);
+      shell.visible = true;
+      shell.position.set(-.056 - eject * .28, .012 + Math.sin(eject * Math.PI) * .095, -.047 + eject * .10);
+      shell.rotation.set(eject * 7, eject * 5, .27);
+    }
+    if (reloadRemaining > 0) {
+      if (insertion < .96 && insertion + seconds >= .96) alleyAudio.shell();
+      if (reloadRemaining <= seconds) alleyAudio.close();
+    }
+  }
+
   function update(dt, movement = 0) {
     const seconds = Math.min(0.08, Math.max(0, dt));
     const move = Math.min(1, Math.max(0, movement));
-    const reload = Math.sin(Math.PI * (reloadRemaining / 0.78));
+    const alley = selected === 'alleyShotgun';
+    const reload = Math.sin(Math.PI * reloadRemaining / (alley ? alleyShotgun.reload : .78));
+    if (alley) animateAlleyShotgun(Math.max(0, dt));
     stride += (move - stride) * (1 - Math.exp(-seconds * 9));
     phase += seconds * (2 + stride * 9);
     translation *= Math.exp(-seconds * 19);
     rotation *= Math.exp(-seconds * 15);
     flashRemaining = Math.max(0, flashRemaining - seconds);
-    reloadRemaining = Math.max(0, reloadRemaining - seconds);
+    reloadRemaining = Math.max(0, reloadRemaining - (alley ? Math.max(0, dt) : seconds));
     model.position.set(
       rest.x + Math.sin(phase) * (0.002 + 0.006 * stride) + reload * 0.028,
       rest.y + Math.cos(phase * 2) * (0.002 + 0.005 * stride) - reload * 0.14,
@@ -320,6 +356,12 @@ export function createRifle() {
     flash.visible = flashRemaining > 0;
     flash.material.opacity = Math.min(1, flashRemaining * 26);
     spark.intensity = flashRemaining * 7;
+  }
+
+  function resetAction() {
+    reloadRemaining = flashRemaining = rotation = translation = 0;
+    pumpElapsed = alleyShotgun.pumpEnd;
+    flash.visible = false;
   }
 
   update(0);
@@ -332,45 +374,63 @@ export function createRifle() {
         return;
       }
       model.remove(weapons[selected]);
-      weapons[weapon] ??= weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon);
+      if (weapon === 'alleyShotgun') {
+        alleyModel ??= createAlleyShotgunModel(true);
+        weapons[weapon] = alleyModel.root;
+      } else {
+        weapons[weapon] ??= weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon);
+      }
       model.add(weapons[weapon]);
       selected = weapon;
-      flash.position.z = { sidearm: -.268, compact: -.51, carbine: -.594, scatter: -.65, bazooka: -.66 }[weapon];
+      flash.position.y = weapon === 'alleyShotgun' ? .021 : .012;
+      flash.position.z = {
+        sidearm: -.268, compact: -.51, carbine: -.594, scatter: -.65, bazooka: -.66, alleyShotgun: -.676,
+      }[weapon];
       spark.position.copy(flash.position);
-      reloadRemaining = 0;
-      flashRemaining = 0;
-      flash.visible = false;
+      resetAction();
+      update(0);
     },
-    playNearby(distance, weapon) {
+    playNearby(distance, weapon, pan) {
       if (distance < 23) {
-        const play = weapon === 'bazooka' ? playLaunch : playShot;
-        play(Math.max(.07, .62 * (1 - distance / 23)));
+        const play = weapon === 'alleyShotgun' ? alleyAudio.blast : weapon === 'bazooka' ? playLaunch : playShot;
+        play(Math.max(.07, .62 * (1 - distance / 23)), pan);
       }
     },
+    playPickup: alleyAudio.pickup,
     shoot(weapon = selected) {
-      if (!model.visible || (weapon === selected && reloadRemaining > 0)) {
+      if (!model.visible) {
         return false;
       }
       const launcher = weapon === 'bazooka';
-      translation = Math.min(0.092, translation + (launcher ? .087 : .048));
-      rotation = Math.min(0.14, rotation + (launcher ? .132 : .058));
+      const alley = weapon === 'alleyShotgun';
+      const play = alley ? alleyAudio.blast : launcher ? playLaunch : playShot;
+      play();
+      if (weapon !== selected) return true;
+      reloadRemaining = 0;
+      if (alley) pumpElapsed = 0;
+      translation = Math.min(0.092, translation + (launcher ? .087 : alley ? .073 : .048));
+      rotation = Math.min(0.14, rotation + (launcher ? .132 : alley ? .098 : .058));
       flashRemaining = 0.051;
       flash.visible = true;
       flash.material.opacity = 1;
       flash.material.rotation = (++pulse * 2.39996) % (Math.PI * 2);
-      flash.scale.setScalar((launcher ? .24 : .14) + 0.036 * (pulse % 3));
-      const play = launcher ? playLaunch : playShot;
-      play();
+      flash.scale.setScalar((launcher ? .24 : alley ? .22 : .14) + 0.036 * (pulse % 3));
       return true;
     },
-    reload() {
-      reloadRemaining = 0.78;
+    reload(secondsLeft) {
+      if (selected === 'alleyShotgun') {
+        reloadRemaining = Math.min(secondsLeft ?? alleyShotgun.reload, alleyShotgun.reload);
+        if (reloadRemaining >= alleyShotgun.reload - .1) alleyAudio.open();
+      } else {
+        reloadRemaining = .78;
+      }
       flashRemaining = 0;
       flash.visible = false;
     },
     cancelReload() {
       reloadRemaining = 0;
     },
+    resetAction,
     setVisible(visible) {
       model.visible = visible;
     },

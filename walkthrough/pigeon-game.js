@@ -1,26 +1,34 @@
 import * as THREE from 'three';
+import { createAlleyPelletEffects, createAlleyPickup } from './alley-shotgun.js';
 import { bazooka, bazookaUnlock } from './bazooka-rules.js';
 import { cooRange, createBirdBuffs, hasBottomlessMagazine } from './bird-buffs.js';
 import { createBloodEffects } from './blood-effects.js';
 import { createPigeonCallSound, createPigeonCooSound, createPigeonHitSound } from './game-audio.js';
 import { createGrenades } from './grenades.js';
 import { createMatchAvatars } from './match-avatars.js';
-import { angleUnit, arsenal, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
+import { angleUnit, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
 import { applyPigeonPose, createFlightController, createFlightMap, pigeonSpawnSlots } from './pigeon-flight.js';
 import { createPigeonFlock } from './pigeon-model.js';
 import { jackpotBonus, pigeonWingRate, receivePigeonVariant } from './pigeon-variants.js';
 import { createRifle } from './rifle.js';
 import { createRocketEffects } from './rocket-effects.js';
 import { createRocket, createRocketMotion } from './rocket-motion.js';
+import {
+  activeWeaponSlot, alleyShotgun, completeWeaponReload, createAlleyPickupCheck, createPelletPattern,
+  grantAlleyShotgun, selectFieldWeapon, startWeaponReload, weaponRules, weaponSlot,
+} from './weapon-rules.js';
 
-const magazine = 30;
+const soloCarbine = { ...weaponRules('carbine'), interval: .105, reload: 1.35, spread: 0 };
 const respawnDelay = 3.5;
-const range = 43;
 const up = new THREE.Vector3(0, 1, 0);
 
 export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn,
   map = createFlightMap(collider, metadata), slots = pigeonSpawnSlots(map), flightController }) {
   const rifle = createRifle();
+  const pickup = createAlleyPickup(scene);
+  const pelletEffects = createAlleyPelletEffects(scene);
+  const canReachPickup = createAlleyPickupCheck(collider);
+  const castPellets = createPelletPattern();
   const blood = createBloodEffects(scene);
   const playRareHit = createPigeonHitSound();
   const playCoo = createPigeonCooSound();
@@ -36,15 +44,11 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       ...rig, ...slot, number, position: rig.root.position, velocity: new THREE.Vector3(),
     };
   });
-  let ammo;
+  const loadout = {};
   let kills;
   let bonusPoints;
   let shooting;
   let cooldown;
-  let reloadTime;
-  let bazookaEquipped;
-  let bazookaAmmo;
-  let bazookaReloadTime;
   let now;
   let hudTime;
   let health;
@@ -83,8 +87,35 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   const soundOffset = new THREE.Vector3();
   const listenerRight = new THREE.Vector3();
   const lookDirection = new THREE.Vector3();
+  const muzzle = new THREE.Vector3();
+  const audioOffset = new THREE.Vector3();
   const buffRemaining = key => network ? network.buffRemaining(key) : buffs.remaining(key, now);
   const bottomlessFor = weapon => hasBottomlessMagazine(weapon, buffRemaining('bottomlessMagazine'));
+
+  function pickupAvailable() {
+    return network ? Boolean(network.state?.alleyShotgunAvailable) : !loadout.shotgun;
+  }
+
+  function pickupInReach() {
+    const alive = network ? network.self?.health : health;
+    return Boolean(alive && pickupAvailable() && canReachPickup(camera.position, camera.getWorldDirection(lookDirection)));
+  }
+
+  function updatePickup() {
+    pickup.update(pickupAvailable(), now);
+    ui.showShotgunPrompt(pickupInReach());
+  }
+
+  function confirmPickup() {
+    if (audible) rifle.playPickup();
+    ui.shotgunCollected();
+  }
+
+  function syncSoloViewmodel() {
+    const slot = activeWeaponSlot(loadout);
+    rifle.setWeapon(slot.weapon);
+    if (slot.reloadAt > now) rifle.reload(slot.reloadAt - now);
+  }
 
   function visible(bird) {
     return Math.abs(camera.position.y - bird.position.y) < 3.4
@@ -124,7 +155,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         const activeBazooka = self.weapon === 'bazooka';
         ui.update({ online: true, alive: onlineAlive, ammo: self.ammo, reloading: self.reload,
           kills: self.pigeons, huntScore: self.huntScore, eliminations: self.eliminations, health: self.health,
-          weaponName: activeBazooka ? bazooka.name : arsenal[self.weapon].name,
+          weaponName: weaponRules(self.weapon).name,
+          primaryName: weaponRules(self.primaryWeapon ?? self.weapon).name,
+          hasAlleyShotgun: self.hasAlleyShotgun,
+          shotgunEquipped: self.weapon === 'alleyShotgun',
           bottomless: bottomlessFor(self.weapon),
           bazookaEquipped: activeBazooka, bazookaKills: self.roundPigeons,
           grenades: self.grenades, grenadeRecharge: self.grenadeRecharge });
@@ -146,12 +180,13 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
           ? '' : bird.floorY > 0 ? ' · Upper floor' : ' · Ground floor');
       }
     }
+    const slot = activeWeaponSlot(loadout);
     ui.update({
-      ammo: bazookaEquipped ? bazookaAmmo : ammo,
-      reloading: (bazookaEquipped ? bazookaReloadTime : reloadTime) > 0,
-      weaponName: bazookaEquipped ? bazooka.name : arsenal.carbine.name,
-      bottomless: bottomlessFor(bazookaEquipped ? 'bazooka' : 'carbine'),
-      bazookaEquipped, kills, huntScore: kills + bonusPoints, alive, next, health,
+      ammo: slot.ammo, reloading: slot.reloadAt > now,
+      weaponName: weaponRules(slot.weapon).name,
+      primaryName: soloCarbine.name, hasAlleyShotgun: Boolean(loadout.shotgun),
+      shotgunEquipped: slot.weapon === 'alleyShotgun', bottomless: bottomlessFor(slot.weapon),
+      bazookaEquipped: loadout.bazookaEquipped, kills, huntScore: kills + bonusPoints, alive, next, health,
       grenades: grenades.count, grenadeRecharge: grenades.rechargeTime,
     });
   }
@@ -166,44 +201,39 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     if (health <= 0) {
       return;
     }
-    if (bazookaEquipped) {
-      if (bazookaAmmo === bazooka.capacity || bazookaReloadTime > 0) {
-        return;
-      }
-      bazookaReloadTime = bazooka.reload;
-    } else {
-      if (ammo === magazine || reloadTime > 0 || bottomlessFor('carbine')) {
-        return;
-      }
-      reloadTime = 1.35;
+    const slot = activeWeaponSlot(loadout);
+    const weapon = slot === loadout.primary ? soloCarbine : weaponRules(slot.weapon);
+    if (!bottomlessFor(slot.weapon) && startWeaponReload(slot, now, weapon.reload)) {
+      rifle.reload(weapon.reload);
+      stats();
     }
-    rifle.reload();
-    stats();
   }
 
   function fire() {
     if (network) {
       const self = network.self;
       if (network.canFire && self?.health && (!self.reload || bottomlessFor(self.weapon)) && cooldown <= 0) {
-        cooldown = (self.weapon === 'bazooka' ? bazooka : arsenal[self.weapon]).interval;
+        cooldown = weaponRules(self.weapon).interval;
         network.fire(camera.rotation.y, camera.rotation.x);
       }
       return;
     }
-    const bottomless = bottomlessFor(bazookaEquipped ? 'bazooka' : 'carbine');
-    if (health <= 0 || cooldown > 0 || (!bottomless && (bazookaEquipped ? bazookaReloadTime : reloadTime) > 0)) {
+    const slot = activeWeaponSlot(loadout);
+    const weapon = slot === loadout.primary ? soloCarbine : weaponRules(slot.weapon);
+    const bottomless = bottomlessFor(slot.weapon);
+    if (health <= 0 || cooldown > 0 || (!bottomless && slot.reloadAt > now)) {
       return;
     }
-    if (!bottomless && (bazookaEquipped ? bazookaAmmo : ammo) === 0) {
+    if (!bottomless && slot.ammo === 0) {
       reload();
       return;
     }
-    rifle.shoot();
+    if (!bottomless) slot.ammo--;
+    cooldown = weapon.interval;
+    rifle.shoot(slot.weapon);
     camera.getWorldDirection(shotDirection);
     const origin = camera.position;
-    if (bazookaEquipped) {
-      bazookaAmmo--;
-      cooldown = bazooka.interval;
+    if (weapon === bazooka) {
       const rocket = createRocket(origin, shotDirection);
       const id = ++nextRocket;
       rockets.set(id, rocket);
@@ -212,38 +242,45 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       stats();
       return;
     }
-    if (!bottomless) {
-      ammo--;
-    }
-    cooldown = 0.105;
-    const blocker = firstContact(origin, shotDirection, range);
-    const boundary = blocker?.distance ?? range;
-    const { distance, target } = pigeonContact(aim, true);
-    const limit = Math.min(boundary, distance);
-    scareNearShot(origin);
-    shotPoint.copy(origin).addScaledVector(shotDirection, limit);
     // Offset the trace to the screen-side muzzle while leaving the aiming ray centered.
-    testPosition.set(0.19, -0.125, -0.62).applyQuaternion(camera.quaternion).add(origin);
-    testPosition.toArray(tracePositions, 0);
-    shotPoint.toArray(tracePositions, 3);
-    traceGeometry.getAttribute('position').needsUpdate = true;
-    trace.visible = limit > 0.65;
-    traceTime = .047;
-
-    if (distance < boundary) {
-      const downed = hitBird(target, shotDirection);
-      const backsplash = downed && firstContact(target.position, shotDirection, 1.5);
-      if (backsplash) {
-        surfaceNormal.copy(backsplash.face.normal).transformDirection(backsplash.object.matrixWorld);
-        if (surfaceNormal.dot(shotDirection) > 0) {
-          surfaceNormal.negate();
-        }
-        blood.stain(backsplash.point, surfaceNormal, 0.69 - backsplash.distance * 0.18);
+    muzzle.set(0.19, -0.125, -0.62).applyQuaternion(camera.quaternion).add(origin);
+    const paths = weapon === alleyShotgun ? [] : undefined;
+    castPellets(shotDirection, weapon, (direction, index) => {
+      const blocker = firstContact(origin, direction, weapon.range);
+      const boundary = blocker?.distance ?? weapon.range;
+      const { distance, target } = pigeonContact(aim, true);
+      if (!index) scareNearShot(origin);
+      const limit = Math.min(boundary, distance);
+      shotPoint.copy(origin).addScaledVector(direction, limit);
+      if (paths) {
+        paths.push({ point: shotPoint.toArray(), impact: Boolean(blocker && boundary === limit) });
+      } else {
+        drawTrace(muzzle, shotPoint, limit > .65);
       }
-    } else if (blocker) {
-      roomPhysics.shoot(blocker, shotDirection);
-    }
+      if (distance < boundary) {
+        const downed = hitBird(target, direction);
+        const backsplash = downed && firstContact(target.position, direction, 1.5);
+        if (backsplash) {
+          surfaceNormal.copy(backsplash.face.normal).transformDirection(backsplash.object.matrixWorld);
+          if (surfaceNormal.dot(direction) > 0) {
+            surfaceNormal.negate();
+          }
+          blood.stain(backsplash.point, surfaceNormal, 0.69 - backsplash.distance * 0.18);
+        }
+      } else if (blocker) {
+        roomPhysics.shoot(blocker, direction);
+      }
+    });
+    if (paths) pelletEffects.flash(muzzle, paths);
     stats();
+  }
+
+  function drawTrace(start, end, visible = start.distanceToSquared(end) > .65 ** 2) {
+    start.toArray(tracePositions, 0);
+    end.toArray(tracePositions, 3);
+    traceGeometry.getAttribute('position').needsUpdate = true;
+    trace.visible = visible;
+    traceTime = .047;
   }
 
   function scareNearShot(origin) {
@@ -291,6 +328,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   function receiveMatchEvent(event) {
+    if (event.type === 'pickupShotgun') {
+      if (event.player === network.identity.id) confirmPickup();
+      return;
+    }
     if (event.type === 'birdwatcherCoo') {
       if (network.canFire && network.self?.health && buffRemaining('birdwatcher') > 0) {
         cooAt(cooPosition.fromArray(event.point));
@@ -332,13 +373,19 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       return;
     }
     const local = event.player === network.identity.id;
-    testPosition.fromArray(event.origin);
+    muzzle.fromArray(event.origin);
     if (local) {
       rifle.shoot(event.weapon);
-      testPosition.set(.19, -.125, -.62).applyQuaternion(camera.quaternion).add(camera.position);
+      muzzle.set(.19, -.125, -.62).applyQuaternion(camera.quaternion).add(camera.position);
     } else {
       avatars.fire(event.player);
-      rifle.playNearby(camera.position.distanceTo(testPosition), event.weapon);
+      const distance = audioOffset.subVectors(muzzle, camera.position).length();
+      let pan;
+      if (event.weapon === 'alleyShotgun') {
+        listenerRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        pan = listenerRight.dot(audioOffset) / Math.max(1, distance);
+      }
+      rifle.playNearby(distance, event.weapon, pan);
     }
     if (event.weapon === 'bazooka') {
       return;
@@ -347,12 +394,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       ui.hit();
     }
     const first = event.paths[0];
-    if (first) {
-      testPosition.toArray(tracePositions, 0);
-      tracePositions.set(first.point, 3);
-      traceGeometry.getAttribute('position').needsUpdate = true;
-      trace.visible = testPosition.distanceToSquared(shotPoint.fromArray(first.point)) > .65 ** 2;
-      traceTime = .047;
+    if (event.weapon === 'alleyShotgun') {
+      pelletEffects.flash(muzzle, event.paths);
+    } else if (first) {
+      drawTrace(muzzle, shotPoint.fromArray(first.point));
     }
     for (const path of event.paths) {
       if (path.target === 'pigeon') {
@@ -363,7 +408,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         if (path.downed === false) {
           continue;
         }
-        shotDirection.subVectors(shotPoint, testPosition).normalize();
+        shotDirection.subVectors(shotPoint, muzzle).normalize();
         const upper = metadata.levels[1].elevation_m;
         blood.burst(shotPoint, shotDirection, shotPoint.y > upper - .1 ? upper : 0, 64, .95);
       }
@@ -375,6 +420,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       fire();
     }
     rifle.update(dt, movement);
+    pelletEffects.update(dt);
     rocketEffects.update(dt);
     if (trace.visible) {
       traceTime -= dt;
@@ -387,8 +433,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   function killBird(bird, direction, explosive = false) {
     kills++;
     if (health > 0 && buffs.rewardKill(bird, now) === 'bottomlessMagazine') {
-      reloadTime = 0;
-      if (!bazookaEquipped) {
+      loadout.primary.reloadAt = 0;
+      if (loadout.shotgun) loadout.shotgun.reloadAt = 0;
+      if (!loadout.bazookaEquipped) {
         rifle.cancelReload();
       }
     }
@@ -469,6 +516,8 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       if (health === 0) {
         shooting = false;
         buffs.clearActive();
+        rifle.resetAction();
+        rifle.setVisible(false);
         respawnTime = 1.4;
       }
     }
@@ -523,20 +572,24 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   }
 
   function reset() {
-    ammo = magazine;
-    bazookaEquipped = false;
-    bazookaAmmo = bazooka.capacity;
-    bazookaReloadTime = 0;
-    rifle.setWeapon('carbine');
+    loadout.primary = weaponSlot('carbine');
+    loadout.bazooka = weaponSlot('bazooka');
+    loadout.shotgun = null;
+    selectFieldWeapon(loadout, 'primary');
+    syncSoloViewmodel();
+    rifle.resetAction();
     health = 100;
+    rifle.setVisible(audible);
     respawnTime = 0;
     kills = 0;
     bonusPoints = 0;
     buffs.reset();
     ui.clearJackpot();
+    ui.clearShotgunCollected();
     shooting = false;
-    cooldown = reloadTime = now = hudTime = 0;
+    cooldown = now = hudTime = 0;
     trace.visible = false;
+    pelletEffects.reset();
     blood.reset();
     grenades.reset();
     clearRockets();
@@ -545,6 +598,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       bird.root.visible = bird.state !== 'down' && visible(bird);
     }
     flock.draw(birds, camera);
+    updatePickup();
     stats();
   }
 
@@ -552,6 +606,30 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   return {
     reset,
     reload,
+    collectShotgun() {
+      if (!pickupInReach()) return false;
+      if (network) {
+        network.pickupShotgun(camera.rotation.y, camera.rotation.x);
+      } else {
+        grantAlleyShotgun(loadout);
+        syncSoloViewmodel();
+        confirmPickup();
+        updatePickup();
+        stats();
+      }
+      return true;
+    },
+    selectFieldWeapon(slot) {
+      if (network) {
+        if (network.state?.phase === 'live' && network.self?.health) network.selectFieldWeapon(slot);
+        return;
+      }
+      const previous = activeWeaponSlot(loadout);
+      if (health > 0 && selectFieldWeapon(loadout, slot) && activeWeaponSlot(loadout) !== previous) {
+        syncSoloViewmodel();
+        stats();
+      }
+    },
     swapWeapon() {
       if (network) {
         if (network.canFire && network.self?.health && network.self.bazookaUnlocked) {
@@ -562,8 +640,8 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       if (health <= 0 || kills < bazookaUnlock) {
         return;
       }
-      bazookaEquipped = !bazookaEquipped;
-      rifle.setWeapon(bazookaEquipped ? 'bazooka' : 'carbine');
+      loadout.bazookaEquipped = !loadout.bazookaEquipped;
+      syncSoloViewmodel();
       stats();
     },
     get alive() { return network ? Boolean(network.self?.health) : health > 0; },
@@ -577,12 +655,15 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       shooting = false;
       cooldown = 0;
       trace.visible = false;
+      pelletEffects.reset();
       blood.reset();
       grenades.reset();
       clearRockets();
       ui.clearJackpot();
+      ui.clearShotgunCollected();
       rifle.setWeapon(client?.self?.weapon || 'carbine');
       flock.draw([], camera);
+      updatePickup();
     },
     receiveMatch(state, resetWorld) {
       if (resetWorld) {
@@ -591,6 +672,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         grenades.reset();
         clearRockets();
         ui.clearJackpot();
+        ui.clearShotgunCollected();
+        pelletEffects.reset();
+        rifle.resetAction();
         cooldown = 0;
         onlineReloading = undefined;
       }
@@ -599,17 +683,18 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       const self = network.self;
       avatars.receive(state.players, network.identity.id);
       rifle.setWeapon(self.weapon);
-      if (bottomlessFor(self.weapon)) {
+      if (!self.reload || bottomlessFor(self.weapon)) {
         rifle.cancelReload();
       } else if (self.reload && self.weapon !== onlineReloading) {
-        rifle.reload();
+        rifle.reload(self.reloadRemaining);
       }
       onlineReloading = self.reload ? self.weapon : undefined;
-      rifle.setVisible(Boolean(self.health));
+      rifle.setVisible(audible && Boolean(self.health));
       if (!self.health || !network.canFire) {
         shooting = false;
       }
       stats();
+      updatePickup();
     },
     receiveBirds,
     receiveMatchEvent,
@@ -654,6 +739,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     update(dt, movement) {
       now += dt;
       cooldown = Math.max(0, cooldown - dt);
+      updatePickup();
       if (network) {
         grenades.update(dt, true);
         const blend = 1 - Math.exp(-dt * 29);
@@ -678,10 +764,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         respawnTime = Math.max(0, respawnTime - dt);
         if (respawnTime === 0) {
           health = 100;
-          ammo = magazine;
-          bazookaAmmo = bazooka.capacity;
-          bazookaReloadTime = 0;
-          reloadTime = 0;
+          loadout.primary = weaponSlot('carbine');
+          loadout.bazooka = weaponSlot('bazooka');
+          if (loadout.shotgun) loadout.shotgun = weaponSlot('alleyShotgun');
+          rifle.setVisible(audible);
           grenades.reset();
           clearRockets();
           onRespawn?.();
@@ -689,20 +775,11 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         }
       }
       grenades.update(dt);
-      if (reloadTime > 0) {
-        reloadTime = Math.max(0, reloadTime - dt);
-        if (reloadTime === 0) {
-          ammo = magazine;
-          stats();
-        }
+      const hasReload = activeWeaponSlot(loadout).reloadAt > 0;
+      for (const slot of [loadout.primary, loadout.bazooka, loadout.shotgun]) {
+        completeWeaponReload(slot, now);
       }
-      if (bazookaReloadTime > 0) {
-        bazookaReloadTime = Math.max(0, bazookaReloadTime - dt);
-        if (bazookaReloadTime === 0) {
-          bazookaAmmo = bazooka.capacity;
-          stats();
-        }
-      }
+      if (hasReload && !activeWeaponSlot(loadout).reloadAt) stats();
       if (health > 0) {
         camera.getWorldDirection(lookDirection);
         const point = buffs.updateBirdwatcher(birds, camera.position, lookDirection, map, now);

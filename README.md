@@ -26,7 +26,9 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name,
 | WASD and mouse | Move and look |
 | Shift and Space | Sprint and jump |
 | Left click and R | Fire and reload |
-| Q | Swap between your primary weapon and the bazooka after 10 personal pigeon kills in the round |
+| Q | Toggle the bazooka after 10 personal pigeon kills in the round |
+| F | Pick up the alley shotgun when the prompt appears |
+| 1 / 2 | Equip your normal primary / equip the collected alley shotgun |
 | G | Throw a grenade |
 | E | Open or close a nearby door |
 | B | Buy weapons during the multiplayer buy phase |
@@ -43,15 +45,20 @@ Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your unifo
 Every breed has an independent 1-in-10 chance to spawn as a fat pigeon with triple health and a distinct hit call.
 
 <!-- Timed pigeon breed rewards from walkthrough/bird-buffs.js and walkthrough/match-rules.js -->
-Down a Corridor Sprinter for **Fleet Feet**, which increases walking and sprinting speed by 25% for 12 seconds. Down a Lookout for **Bottomless Magazine**, which lets you fire your primary weapon for 8 seconds without using ammo or reloading. The bazooka uses its own ammo.
+Down a Corridor Sprinter for **Fleet Feet**, which increases walking and sprinting speed by 25% for 12 seconds. Down a Lookout for **Bottomless Magazine**, which lets you fire your primary or alley shotgun for 8 seconds without using ammo or reloading. The bazooka uses its own ammo.
 
 Spot or approach a Meeting Loafer flock to activate **Birdwatcher** for 15 seconds. Nearby hidden loafers coo one at a time, with closed doors and walls blocking the cue. Each flock can grant the buff once per player per round. Re-earning an active buff refreshes its countdown.
 
-Your gun is the primary weapon and hits immediately. Once unlocked, the bazooka fires a visible rocket with a whirring flight sound. It travels at 22 m/s and bursts on impact or at its 43 m range limit.
+<!-- Alley shotgun rules from walkthrough/weapon-rules.js, walkthrough/pigeon-game.js and multiplayer/room.js -->
+The **Alley shotgun** is a collectible pump gun in the ground-floor back alley. Walk up and press **F** to collect and equip it with five shells. Your normal primary keeps its own ammo, including a Scattergun bought in a LAN match. **Q** returns from the bazooka to the field weapon you last selected.
+
+In solo, the shotgun stays with you through respawns until you restart the hunt. In LAN, the room shares one pickup per live round. Once claimed, it reappears at the start of the next live round.
+
+Once unlocked, the bazooka fires a visible rocket with a whirring flight sound. It travels at 22 m/s and bursts on impact or at its 43 m range limit.
 
 To describe a specific spot, press **Tab**, select **Copy diagnostics**, and paste the snapshot into your prompt. It includes your floor and room, world-space feet and camera positions, yaw and pitch in degrees, and a facing vector.
 
-Use `npm start -- --local` to restrict the server to this computer. Run `npm test` to check the multiplayer room logic.
+Use `npm start -- --local` to restrict the server to this computer. Run `npm test` to check the solo and multiplayer game rules.
 
 Third-party components and license notices are listed in [THIRD-PARTY.md](walkthrough/THIRD-PARTY.md).
 

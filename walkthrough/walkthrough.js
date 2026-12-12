@@ -619,6 +619,13 @@ function connectControls() {
     } else if (event.code === 'KeyQ' && !event.repeat) {
       event.preventDefault();
       game.swapWeapon();
+    } else if (event.code === 'KeyF' && !event.repeat) {
+      event.preventDefault();
+      updateCamera();
+      game.collectShotgun();
+    } else if ((event.code === 'Digit1' || event.code === 'Digit2') && !event.repeat) {
+      event.preventDefault();
+      game.selectFieldWeapon(event.code === 'Digit1' ? 'primary' : 'shotgun');
     } else if (event.code === 'KeyG' && !event.repeat) {
       event.preventDefault();
       updateCamera();

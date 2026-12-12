@@ -1,6 +1,7 @@
 import { grenadeRechargeSeconds, grenadeStock } from './grenade-motion.js';
 import { bazookaUnlock } from './bazooka-rules.js';
 import { birdBuffs } from './bird-buffs.js';
+import { alleyShotgun } from './weapon-rules.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -79,7 +80,15 @@ export function createShooterUI() {
   const rechargeStatus = element('p', 'shooter-grenade-recharge');
   const bazookaStatus = element('p', 'shooter-bazooka');
   bazookaStatus.setAttribute('role', 'status');
-  weapon.append(grenadeStatus, rechargeStatus, bazookaStatus);
+  const fieldControls = element('p', 'shooter-field-controls');
+  weapon.append(grenadeStatus, rechargeStatus, bazookaStatus, fieldControls);
+
+  const pickup = element('p', 'shooter-shotgun-prompt');
+  pickup.hidden = true;
+  pickup.append(element('kbd', 'shooter-key', 'F'), document.createTextNode(` Pick up ${alleyShotgun.name.toLowerCase()}`));
+  const collected = element('p', 'shooter-shotgun-collected');
+  collected.setAttribute('role', 'status');
+  collected.hidden = true;
 
   const damage = element('div', 'shooter-damage');
   damage.setAttribute('aria-hidden', 'true');
@@ -93,11 +102,12 @@ export function createShooterUI() {
   const jackpot = element('p', 'shooter-jackpot');
   jackpot.setAttribute('role', 'status');
   jackpot.hidden = true;
-  hud.append(damage, reticle, objective, weapon, death, jackpot);
+  hud.append(damage, reticle, objective, weapon, pickup, collected, death, jackpot);
   document.body.append(hud);
 
   let resetHit;
   let resetJackpot;
+  let resetShotgunCollected;
   let shownBonus = 0;
   let damageAnimation;
   let lastHealth;
@@ -109,9 +119,15 @@ export function createShooterUI() {
     reticle.classList.remove('shooter-jackpot-hit');
   }
 
+  function clearShotgunCollected() {
+    clearTimeout(resetShotgunCollected);
+    collected.hidden = true;
+  }
+
   return {
     update({ ammo, reloading, kills, alive, next, health, grenades, grenadeRecharge,
-      online, eliminations, weaponName, bazookaEquipped, bottomless, bazookaKills = kills, huntScore = kills }) {
+      online, eliminations, weaponName, primaryName, hasAlleyShotgun, shotgunEquipped,
+      bazookaEquipped, bottomless, bazookaKills = kills, huntScore = kills }) {
       setText(count, `${alive} live pigeon${alive === 1 ? '' : 's'}`);
       setText(tally, online ? `${eliminations} eliminations · ${kills} pigeons`
         : `${kills} pigeon${kills === 1 ? '' : 's'} down`);
@@ -119,7 +135,10 @@ export function createShooterUI() {
       setText(weaponLabel, weaponName || 'Ammo');
       setText(bazookaStatus, bazookaKills < bazookaUnlock
         ? `Bazooka unlock · ${bazookaKills} / ${bazookaUnlock} pigeons`
-        : bazookaEquipped ? 'Q · Switch to primary' : 'Q · Equip bazooka');
+        : bazookaEquipped ? `Q · Return to ${hasAlleyShotgun ? 'last weapon' : 'primary'}` : 'Q · Equip bazooka');
+      fieldControls.hidden = !hasAlleyShotgun;
+      if (hasAlleyShotgun) setText(fieldControls, `1 · ${primaryName}   2 · ${alleyShotgun.name}`);
+      reticle.classList.toggle('shooter-shotgun-reticle', Boolean(shotgunEquipped));
       setText(deathTitle, online ? 'Eliminated' : 'Caught in the blast');
       setText(deathDetail, online ? 'Back in the next round' : 'Respawning in the lobby…');
       const showTarget = Boolean(next);
@@ -167,6 +186,16 @@ export function createShooterUI() {
     },
     show(visible) {
       hud.hidden = !visible;
+    },
+    showShotgunPrompt(visible) {
+      if (pickup.hidden === visible) pickup.hidden = !visible;
+    },
+    clearShotgunCollected,
+    shotgunCollected() {
+      clearShotgunCollected();
+      setText(collected, `${alleyShotgun.name} collected`);
+      collected.hidden = false;
+      resetShotgunCollected = setTimeout(clearShotgunCollected, 1900);
     },
     clearJackpot,
     jackpot(bonus) {

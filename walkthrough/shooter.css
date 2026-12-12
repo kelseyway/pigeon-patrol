@@ -31,6 +31,11 @@
   --ticks: #ffad87;
 }
 
+.shooter-shotgun-reticle {
+  width: 36px;
+  height: 32px;
+}
+
 .shooter-jackpot-hit {
   --ticks: #ffdc70;
 }
@@ -171,7 +176,22 @@
 .shooter-grenades { padding-top: 10px; font-size: 12px; }
 .shooter-grenade-count { margin-left: 5px; }
 .shooter-grenade-recharge { padding-top: 4px; color: var(--shooter-muted); font-size: 10px; }
-.shooter-bazooka { padding-top: 8px; color: var(--shooter-muted); font-size: 11px; }
+.shooter-bazooka, .shooter-field-controls { padding-top: 8px; color: var(--shooter-muted); font-size: 11px; }
+.shooter-field-controls { white-space: pre-wrap; }
+.shooter-shotgun-prompt, .shooter-shotgun-collected {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid #ffce7573;
+  border-radius: 5px;
+  background: var(--shooter-panel);
+  color: #ffe1a2;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 670;
+}
+.shooter-shotgun-prompt { top: calc(50% + 37px); }
+.shooter-shotgun-collected { top: 23%; }
 
 .shooter-damage {
   position: absolute;
