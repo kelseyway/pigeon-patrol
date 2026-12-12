@@ -68,8 +68,9 @@ The default comparison reports median paired p95 differences. Review tails,
 GPU time and adaptive image quality even when p95 looks steady. To gate p95
 after calibration, pass both `--gate-ms N` and `--gate-percent P`. Exit code
 2 indicates that a majority of at least three pairs exceeded both thresholds
-in a scenario. Invalid workload or infrastructure returns an error. Repeat
-borderline runs. Preserve raw artifacts when investigating a suspected change.
+in a scenario. When some pairs cross the thresholds and others do not, the
+runner adds one confirmation pair before deciding. Invalid workload or
+infrastructure returns an error. Preserve raw artifacts when investigating a suspected change.
 
 ## Monitoring changes
 

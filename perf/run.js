@@ -133,12 +133,14 @@ function save() {
     report.comparisons = [];
     for (const [name, quality] of suites) {
       const pairs = [];
-      for (let rep = 1; rep <= repetitions; rep++) {
+      const confirming = runs.some(r => r.rep > repetitions && r.scenario === name && r.quality === quality);
+      const expected = repetitions + Number(confirming);
+      for (let rep = 1; rep <= expected; rep++) {
         const pair = runs.filter(r => !r.invalid && r.rep === rep && r.scenario === name && r.quality === quality);
         if (pair.length === 2 && pair[0].version === pair[1].version && pair[0].gpu === pair[1].gpu) pairs.push({
           head: pair.find(r => r.label === 'head').summary.p95Ms, base: pair.find(r => r.label === 'base').summary.p95Ms });
       }
-      const complete = pairs.length === repetitions;
+      const complete = pairs.length === expected;
       const result = comparePairs(pairs, thresholds);
       report.comparisons.push({ scenario: name, quality, complete, ...result });
       lines.push('- ' + name + ' ' + quality + ' — ' + (complete ? result.delta.toFixed(2) + ' ms' : 'incomplete')
@@ -159,22 +161,26 @@ try {
   }
   browser = await chromium.launch({ headless: false, args: ['--no-first-run'] });
   report.browser = browser.version();
-  for (let rep = 1; rep <= repetitions; rep++) {
-    for (const [scenario, quality] of suites) {
-      for (const label of rep % 2 ? labels : [...labels].reverse()) {
-        console.log({ label, rep, scenario, quality });
-        const record = { label, rep, scenario, quality };
-        try { Object.assign(record, await capture(urls[label], scenario, quality)); }
-        catch (error) { record.invalid = error.message; }
-        const equivalent = runs.find(r => r.rep === rep && r.scenario === scenario && r.quality === quality);
-        if (equivalent && (record.version !== equivalent.version || record.gpu !== equivalent.gpu)) {
-          record.invalid ??= 'GPU renderer or scenario version differs across revisions';
-        }
-        runs.push(record);
-        save();
-        if (record.invalid) throw Error(record.invalid);
+  async function measurePair(rep, scenario, quality) {
+    for (const label of rep % 2 ? labels : [...labels].reverse()) {
+      console.log({ label, rep, scenario, quality });
+      const record = { label, rep, scenario, quality };
+      try { Object.assign(record, await capture(urls[label], scenario, quality)); }
+      catch (error) { record.invalid = error.message; }
+      const equivalent = runs.find(r => r.rep === rep && r.scenario === scenario && r.quality === quality);
+      if (equivalent && (record.version !== equivalent.version || record.gpu !== equivalent.gpu)) {
+        record.invalid ??= 'GPU renderer or scenario version differs across revisions';
       }
+      runs.push(record);
+      save();
+      if (record.invalid) throw Error(record.invalid);
     }
+  }
+  for (let rep = 1; rep <= repetitions; rep++) {
+    for (const [scenario, quality] of suites) await measurePair(rep, scenario, quality);
+  }
+  for (const row of report.comparisons?.filter(row => row.split) ?? []) {
+    await measurePair(repetitions + 1, row.scenario, row.quality);
   }
   if (report.comparisons?.some(r => r.regressed)) process.exitCode = 2;
 } finally {

@@ -23,5 +23,6 @@ export function comparePairs(pairs, thresholds) {
   const deltas = pairs.map(({ base, head }) => head - base);
   const regressions = pairs.filter(({ base, head }) =>
     thresholds && head - base > thresholds.ms && 100 * (head - base) / base > thresholds.percent);
-  return { delta: percentile(deltas, .5), regressed: regressions.length > pairs.length / 2 };
+  return { delta: percentile(deltas, .5), regressed: regressions.length > pairs.length / 2,
+    split: regressions.length > 0 && regressions.length < pairs.length };
 }

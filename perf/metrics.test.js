@@ -18,5 +18,7 @@ test('paired gate requires repeatable changes beyond both thresholds', async () 
   const compare = values => comparePairs(values.map(head => ({ base: 10, head })), { ms: 1, percent: 15 });
   assert.equal(compare([12, 12, 10]).regressed, true);
   assert.equal(compare([20, 10, 10]).regressed, false);
+  assert.equal(compare([20, 10, 10]).split, true);
+  assert.equal(compare([12, 12, 12]).split, false);
   assert.equal(compare([11.2, 11.2, 11.2]).regressed, false);
 });
