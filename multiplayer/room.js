@@ -120,7 +120,6 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     equip(player, player.primary.weapon);
     player.fireAt = 0;
     resetBazooka(player);
-    player.buffs.reset();
   }
 
   function startRound() {
@@ -140,6 +139,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         equip(player, 'sidearm');
       }
       spawnPlayer(player);
+      player.buffs.reset();
     }
   }
 
@@ -162,8 +162,8 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         spawnPlayer(player);
       } else {
         resetBazooka(player);
-        player.buffs.reset();
       }
+      player.buffs.clearActive();
     }
   }
 

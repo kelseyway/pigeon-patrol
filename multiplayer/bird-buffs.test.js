@@ -78,6 +78,7 @@ function startRoom(t, birds, withWall) {
       state: () => messages.findLast(message => message.type === 'state'),
       current() { return this.state().players.find(entry => entry.id === player.id); },
       action: (type, fields = {}) => room.action(player, { type, ...fields }),
+      leave: () => room.remove(player),
     };
   }
   const amber = add('Amber');
@@ -89,7 +90,7 @@ function startRoom(t, birds, withWall) {
   step(0);
   step(buySeconds + .01);
   assert.equal(amber.state().phase, 'live');
-  return { amber, blue, step };
+  return { amber, blue, add, step };
 }
 
 test('Sprinter kills refresh one Fleet Feet multiplier for walking and sprinting', t => {
@@ -225,6 +226,22 @@ test('Birdwatcher grants on sight or proximity, sends private spaced cues with c
   assert.equal(amber.state().phase, 'buy');
   assert.deepEqual(amber.current().buffs, {});
   step(buySeconds + .01);
+  assert.equal(amber.current().buffs.birdwatcher, 15);
+});
+
+test('returning to the waiting phase clears active buffs without rediscovering the same flock', t => {
+  const { amber, blue, add, step } = startRoom(t, [['loafer', 0, 0, 'meeting']]);
+  assert.equal(amber.current().buffs.birdwatcher, 15);
+
+  blue.leave();
+  step(.2);
+  assert.equal(amber.state().phase, 'waiting');
+  assert.deepEqual(amber.current().buffs, {});
+
+  add('Blue');
+  step(0);
+  step(buySeconds + .01);
+  assert.equal(amber.state().phase, 'live');
   assert.equal(amber.current().buffs.birdwatcher, 15);
 });
 
