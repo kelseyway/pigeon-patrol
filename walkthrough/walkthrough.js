@@ -43,7 +43,7 @@ let updateLocalFixtures;
 let setSurfaceLighting;
 let highQuality = localStorage.getItem('office-graphics') !== 'balanced';
 let highQualitySupported;
-let sizeScale = Math.min(devicePixelRatio, 1.25);
+let sizeScale;
 let physics;
 let roomPhysics;
 let metadata;
@@ -588,6 +588,7 @@ async function init() {
   });
   highQualitySupported = renderer.extensions.has('EXT_color_buffer_float');
   highQuality &&= highQualitySupported;
+  sizeScale = Math.min(devicePixelRatio, highQuality ? 1.25 : 1);
   renderer.setPixelRatio(sizeScale);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.08;

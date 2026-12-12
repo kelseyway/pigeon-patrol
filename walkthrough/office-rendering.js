@@ -40,6 +40,7 @@ export function officeRendering(renderer, scene, camera) {
     samples: Math.min(2, renderer.capabilities.maxSamples),
   });
   const bloom = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+  const softBloom = bloom.clone();
   const reflections = screenReflections(frame, camera, quadVertex);
   const occlusion = new GTAOPass(scene, camera, 1, 1, undefined, {
     radius: 0.78,
@@ -78,6 +79,28 @@ export function officeRendering(renderer, scene, camera) {
     `,
   });
 
+  const blurBloom = new ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: { glow: { value: bloom.texture }, glowStep: { value: new Vector2() } },
+    vertexShader: quadVertex,
+    fragmentShader: /* glsl */`
+      uniform sampler2D glow;
+      uniform vec2 glowStep;
+      varying vec2 vUv;
+
+      void main() {
+        vec3 halo = texture2D(glow, vUv).rgb * 0.32;
+        halo += (texture2D(glow, vUv + vec2(glowStep.x, 0.0)).rgb
+          + texture2D(glow, vUv - vec2(glowStep.x, 0.0)).rgb
+          + texture2D(glow, vUv + vec2(0.0, glowStep.y)).rgb
+          + texture2D(glow, vUv - vec2(0.0, glowStep.y)).rgb) * 0.17;
+        gl_FragColor = vec4(halo, 1.0);
+      }
+    `,
+  });
+
   const finish = new ShaderMaterial({
     depthTest: false,
     depthWrite: false,
@@ -85,8 +108,7 @@ export function officeRendering(renderer, scene, camera) {
       source: { value: frame.texture },
       contact: { value: occlusion.pdRenderTarget.texture },
       reflection: { value: reflections.texture },
-      glow: { value: bloom.texture },
-      glowStep: { value: new Vector2() },
+      glow: { value: softBloom.texture },
       displayGrade: { value: null },
       useDisplayGrade: { value: false },
     },
@@ -96,7 +118,6 @@ export function officeRendering(renderer, scene, camera) {
       uniform sampler2D contact;
       uniform sampler2D reflection;
       uniform sampler2D glow;
-      uniform vec2 glowStep;
       uniform highp sampler3D displayGrade;
       uniform bool useDisplayGrade;
       varying vec2 vUv;
@@ -111,11 +132,7 @@ export function officeRendering(renderer, scene, camera) {
           vec4 layer = texture2D(reflection, vUv);
           base = base * (1.0 - layer.a) + layer.rgb;
         }
-        vec3 halo = texture2D(glow, vUv).rgb * 0.32;
-        halo += (texture2D(glow, vUv + vec2(glowStep.x, 0.0)).rgb
-          + texture2D(glow, vUv - vec2(glowStep.x, 0.0)).rgb
-          + texture2D(glow, vUv + vec2(0.0, glowStep.y)).rgb
-          + texture2D(glow, vUv - vec2(0.0, glowStep.y)).rgb) * 0.17;
+        vec3 halo = texture2D(glow, vUv).rgb;
         gl_FragColor = vec4(base + halo * 0.082, 1.0);
         if (useDisplayGrade) {
           // Align the browser light rig's exposure before applying the sampled Blender look.
@@ -168,7 +185,8 @@ export function officeRendering(renderer, scene, camera) {
       resizeEffects();
       bloom.setSize(Math.max(1, Math.ceil(size.x / 8)), Math.max(1, Math.ceil(size.y / 8)));
       extract.uniforms.spread.value.set(6 / size.x, 6 / size.y);
-      finish.uniforms.glowStep.value.set(1.45 / bloom.width, 1.45 / bloom.height);
+      softBloom.setSize(bloom.width, bloom.height);
+      blurBloom.uniforms.glowStep.value.set(1.45 / bloom.width, 1.45 / bloom.height);
     },
     setEffectsScale(scale) {
       if (effectScale !== scale) {
@@ -189,6 +207,9 @@ export function officeRendering(renderer, scene, camera) {
       occlusion.render(renderer, null, frame);
       renderer.setRenderTarget(bloom);
       quad.material = extract;
+      quad.render(renderer);
+      renderer.setRenderTarget(softBloom);
+      quad.material = blurBloom;
       quad.render(renderer);
       renderer.setRenderTarget(null);
       quad.material = finish;
