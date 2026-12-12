@@ -37,7 +37,7 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name 
 Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your uniform and boots. Grounded steps use five sound variations each for carpet and hard flooring on both levels.
 
 <!-- Gallery roof access from walkthrough/gallery-roof.js -->
-On the upper floor, follow the **Roof Terrace** sign at the glazed end of the lift gallery. The open passage leads onto the paved terrace. Follow **Lift Gallery** to return inside.
+On the upper floor, walk through the **Roof Terrace** sign at the glazed end of the lift gallery. Four pigeons perch around the paved terrace, and a fifth, roughly two metres wide and two metres deep, occupies the centre. Follow **Lift Gallery** to return inside.
 
 <!-- pigeon breeds, rare variant, and jackpot scoring from walkthrough/pigeon-breeds.js and walkthrough/pigeon-variants.js -->
 - **Medlo Pigeon jackpots** gather in three rooms each round. Look for five or six cream-necked pigeons together and a drifting gold glint above the flock. One floor has two gatherings and the other has one. The birds stay on the ground when you approach. Each Medlo Pigeon awards two bonus hunt points and one kill toward the bazooka.

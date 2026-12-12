@@ -9,6 +9,7 @@ import { applyProbeProjection, createLocalFixtures, setupFixtureLights } from '.
 import { applyFloorLighting, loadFloorLighting } from './floor-lighting.js';
 import { floorVisibility } from './floor-visibility.js';
 import { createFootstepSurface } from './footstep-surface.js';
+import { createFoodPickupVisuals } from './food-pickup-visuals.js';
 import { createFurnitureDestruction, destructionHullId } from './furniture-destruction.js';
 import { createFootstepSound, prepareGameAudio } from './game-audio.js';
 import { createMatchClient, createMatchMenu } from './match-client.js';
@@ -70,6 +71,7 @@ let matchSpawn;
 let destinations = {};
 let playing = false;
 let game;
+let foodVisuals;
 let mouseLocked = false;
 let movementStarted = false;
 let interaction;
@@ -310,6 +312,7 @@ function draw(time) {
   roomPhysics.update(seconds, physics.feet);
   game.update(seconds, Math.min(1, Math.abs(side) + Math.abs(forward)) * pace / sprintPace,
     physics.feet.y, physics.grounded);
+  foodVisuals.update(seconds);
   capture?.simulationDone();
   if (time >= nextHud) {
     nextHud = time + 150;
@@ -788,10 +791,12 @@ async function init() {
   await updateFixtureLights.ready;
   useDestination('lower');
   const shooterUI = createShooterUI();
+  foodVisuals = createFoodPickupVisuals(scene);
   let weaponVisual;
   game = createPigeonGame({
     scene, camera, collider, metadata, doors, ui: shooterUI, roomPhysics,
     onRespawn: () => useDestination('lower'),
+    onFoodPickups: foodVisuals.sync,
     onWeaponVisual: visualMode === 'hands' ? visual => { weaponVisual = visual; } : undefined,
   });
   game.resize(renderer.domElement.height);

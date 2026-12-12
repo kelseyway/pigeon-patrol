@@ -1,4 +1,5 @@
 import { MathUtils, Raycaster, Vector3 } from 'three';
+import { roofPigeonPerches } from './gallery-roof.js';
 import { createPigeonBreeds } from './pigeon-breeds.js';
 import { createPigeonGround } from './pigeon-ground.js';
 import { fatFootDrop, perchHeight } from './pigeon-model.js';
@@ -204,6 +205,7 @@ export function createFlightMap(collider, metadata, doors = []) {
   }
   return {
     upper,
+    roofPerches: roofPigeonPerches,
     ground: createPigeonGround(activeZones, upper, contact, clearSegment, doors),
     sees(from, to) {
       vector.subVectors(to, from);
