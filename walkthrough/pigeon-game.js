@@ -19,7 +19,7 @@ const range = 43;
 const up = new THREE.Vector3(0, 1, 0);
 
 export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPhysics, onRespawn,
-  map = createFlightMap(collider, metadata), slots = pigeonSpawnSlots(map) }) {
+  map = createFlightMap(collider, metadata), slots = pigeonSpawnSlots(map), flightController }) {
   const rifle = createRifle();
   const blood = createBloodEffects(scene);
   const playRareHit = createPigeonHitSound();
@@ -27,7 +27,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   const buffs = createBirdBuffs();
   const playCall = createPigeonCallSound();
   const callPoint = new THREE.Vector3();
-  const flight = createFlightController(map, camera, { onCall: (kind, bird) => soundCall(kind, bird.position) });
+  const flight = flightController ?? createFlightController(map, camera, { onCall: (kind, bird) => soundCall(kind, bird.position) });
   const flock = createPigeonFlock(scene, Math.max(96, slots.length));
   const avatars = createMatchAvatars(scene);
   const birds = slots.map((slot, number) => {

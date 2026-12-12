@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createBirdBuffs } from '../walkthrough/bird-buffs.js';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
@@ -209,6 +210,18 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
       const now = round * 30;
       flight.startRound(birds, now);
       const loafers = birds.filter(bird => bird.breed === 'loafer');
+      const buffs = createBirdBuffs();
+      for (const [breed, key] of [['sprinter', 'fleetFeet'], ['lookout', 'bottomlessMagazine']]) {
+        assert.equal(buffs.rewardKill(birds.find(bird => bird.alive && bird.breed === breed), now), key);
+      }
+      const discoverable = loafers.some(bird => map.ground.routes(bird.zone).some(node => {
+        const eye = node.position.clone().setY(bird.floorY + eyeHeight);
+        if (eye.distanceToSquared(bird.position) > 4 || !map.sees(eye, bird.position)) return false;
+        const heading = bird.position.clone().sub(eye).normalize();
+        buffs.updateBirdwatcher(birds, eye, heading, map, now);
+        return buffs.remaining('birdwatcher', now) === 15;
+      }));
+      assert(discoverable);
       const flocks = new Map();
       assert(loafers.length >= 3 && loafers.length <= 5);
       sizes.add(loafers.length);

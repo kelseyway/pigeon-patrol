@@ -7,6 +7,8 @@ import { createMatchClient } from '../walkthrough/match-client.js';
 import { arsenal, buySeconds, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight } from '../walkthrough/physics.js';
 import { createPigeonGame } from '../walkthrough/pigeon-game.js';
+import { createFlightController } from '../walkthrough/pigeon-flight.js';
+import { setPigeonVariant } from '../walkthrough/pigeon-variants.js';
 import { createShooterUI } from '../walkthrough/shooter-ui.js';
 
 function fixture(t, birds, withWall = false) {
@@ -44,7 +46,18 @@ function fixture(t, birds, withWall = false) {
       return !ray.intersectObject(collision, false).length;
     },
   };
-  return { slots, collision, map, doors: [], roomPhysics: {
+  const flight = createFlightController(map, new Object3D());
+  const spawn = flight.spawn.bind(flight);
+  flight.spawn = (bird, now) => {
+    const slot = slots[bird.number];
+    bird.breed = 'common';
+    spawn(bird, now, slot.startZone);
+    setPigeonVariant(bird, false, slot.breed);
+    bird.flockId = slot.flockId;
+  };
+  flight.update = () => {};
+  flight.scare = () => {};
+  return { slots, collision, map, flight, flightController: flight, doors: [], roomPhysics: {
     reset() {}, update() {}, dispose() {}, takeNetworkState() {}, explode() {}, shoot() {}, blocksMovement() {},
   }, spawns: [new Vector3(0, 0, 5), new Vector3(-22, 0, 5)].map(position => ({ position, yaw: 0 })) };
 }

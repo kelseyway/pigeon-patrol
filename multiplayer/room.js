@@ -32,7 +32,7 @@ const slot = weapon => ({ weapon, ammo: weaponRules(weapon).capacity, reloadAt: 
 export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)) {
   const { collision, roomPhysics, doors, map, spawns } = world;
   const observer = new Object3D();
-  const flight = createFlightController(map, observer, {
+  const flight = world.flight ?? createFlightController(map, observer, {
     onCall: (kind, bird) => queue({ type: 'birdCall', kind, point: bird.position.toArray() }),
   });
   const birds = spawnSlots
