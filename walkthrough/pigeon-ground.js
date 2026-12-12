@@ -86,6 +86,7 @@ export function createPigeonGround(zones, metadata, upper, contact, clearSegment
   }
 
   const caches = new Map();
+  const alley = { name: 'Back alley', floor: 0, bounds: [-10.5, -7.3, 63.8, 68.8] };
   const hiding = zones.filter(area => area.bounds && /\b(meeting|boardroom)\b/i.test(area.name)
     && !/passage|court/i.test(area.name));
   const corridors = zones.filter(area => area.bounds && /corridor|passage|connector/i.test(area.name));
@@ -95,7 +96,7 @@ export function createPigeonGround(zones, metadata, upper, contact, clearSegment
   function routes(area) {
     if (!caches.has(area)) {
       const meeting = meetingAreas.has(area);
-      caches.set(area, meeting || corridorAreas.has(area) ? build(area, meeting) : []);
+      caches.set(area, area === alley || meeting || corridorAreas.has(area) ? build(area, meeting) : []);
     }
     return caches.get(area);
   }
@@ -105,6 +106,7 @@ export function createPigeonGround(zones, metadata, upper, contact, clearSegment
     path,
     corridors,
     hiding,
+    alley,
     routes,
   };
 }

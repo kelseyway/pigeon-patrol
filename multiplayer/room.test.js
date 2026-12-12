@@ -178,7 +178,7 @@ function decodeBirds(packet) {
   return Array.from({ length: count }, (_, index) => {
     const word = offset => packet.readInt16LE(2 + (index * birdWords + offset) * 2);
     const flags = word(10);
-    return { index, flags, breed: pigeonBreeds[(flags >> 4) & 3], flockId: word(11) & 0xffff,
+    return { index, flags, breed: pigeonBreeds[(flags >> 4) & 7], flockId: word(11) & 0xffff,
       state: birdStates[word(9)], position: new Vector3(word(0), word(1), word(2)).divideScalar(coordinatesUnit) };
   });
 }
@@ -210,6 +210,28 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
       const now = round * 30;
       flight.startRound(birds, now);
       const loafers = birds.filter(bird => bird.breed === 'loafer');
+      const buskers = birds.filter(bird => bird.breed === 'busker');
+      const alleyEye = new Vector3(-8.897, 1.620, -68.766);
+      assert.equal(buskers.length, 2);
+      for (const bird of buskers) {
+        assert(bird.alive && !bird.jackpot && bird.state === 'ground');
+        assert(map.ground.clear(bird.position) && map.sees(alleyEye, bird.position));
+        assert(bird.position.z > alleyEye.z + 2.9 && bird.position.distanceToSquared(alleyEye) < 5 ** 2);
+      }
+      if (round === 0) {
+        observer.position.copy(alleyEye);
+        for (const elapsed of [2.1, 2.7]) {
+          for (const bird of buskers) flight.update(bird, .1, now + elapsed);
+        }
+        assert.deepEqual(calls.splice(0), buskers.map(bird => ['coo', bird.number]));
+        flight.scare(buskers[0], alleyEye, now + 3);
+        const pausedPhase = buskers[0].phase;
+        flight.update(buskers[0], .1, now + 4);
+        assert.equal(buskers[0].phase, pausedPhase);
+        flight.update(buskers[0], .1, now + 6);
+        assert(buskers[0].phase > pausedPhase);
+        observer.position.set(0, -40, 0);
+      }
       const buffs = createBirdBuffs();
       for (const [breed, key] of [['sprinter', 'fleetFeet'], ['lookout', 'bottomlessMagazine']]) {
         assert.equal(buffs.rewardKill(birds.find(bird => bird.alive && bird.breed === breed), now), key);

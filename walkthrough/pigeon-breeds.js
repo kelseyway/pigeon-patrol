@@ -87,6 +87,23 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     if (!ground) {
       return;
     }
+    if (ground.alley) {
+      const audience = { x: -8.897, y: 1.62, z: -68.766 };
+      const spots = ground.routes(ground.alley).filter(node => ground.clear(node.position))
+        .sort((a, b) => a.position.distanceToSquared(audience) - b.position.distanceToSquared(audience));
+      const front = spots.find(node => node.position.z > audience.z + 3.2);
+      const partner = front && spots.find(node => node.position.z > audience.z + 2.9
+        && node.position.distanceToSquared(front.position) > .8 ** 2
+        && node.position.distanceToSquared(front.position) < 2.2 ** 2 && canMove(front, node));
+      if (partner) {
+        const duet = birds.filter(bird => bird.breed === 'common').slice(-2);
+        duet.forEach((bird, index) => {
+          bird.breed = 'busker';
+          bird.groundSpawn = { zone: ground.alley, node: index ? partner : front };
+          bird.beatOffset = index * .6;
+        });
+      }
+    }
 
     const count = 3 + Math.floor(random() * 3);
     const rooms = ground.hiding;
@@ -144,11 +161,11 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
   }
 
   function spawn(bird, now) {
-    const loafer = bird.breed === 'loafer';
-    const zone = loafer ? bird.groundSpawn.zone : bird.startZone;
-    const node = loafer ? bird.groundSpawn.node : choice(
+    const fixed = bird.breed === 'loafer' || bird.breed === 'busker';
+    const zone = fixed ? bird.groundSpawn.zone : bird.startZone;
+    const node = fixed ? bird.groundSpawn.node : choice(
       ground.routes(zone).filter(node => ground.clear(node.position)), random);
-    if (!node) {
+    if (!node || (bird.breed === 'busker' && !ground.clear(node.position))) {
       return false;
     }
     bird.zone = zone;
@@ -158,6 +175,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     bird.groundPath = [];
     bird.groundAhead = null;
     bird.groundWait = now + .7 + random() * 1.7;
+    if (bird.breed === 'busker') bird.callAt = now + 2 + bird.beatOffset;
     bird.state = 'ground';
     bird.velocity.set(0, 0, 0);
     bird.yaw = random() * 2 * Math.PI;
@@ -167,6 +185,11 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
   }
 
   function startle(bird, origin, now) {
+    if (bird.breed === 'busker') {
+      bird.groundWait = now + 2;
+      bird.yaw = Math.atan2(origin.x - bird.position.x, origin.z - bird.position.z);
+      return;
+    }
     if (bird.breed === 'sprinter') {
       if (bird.state === 'ground') {
         bird.groundWait = now;
@@ -208,6 +231,19 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
   }
 
   function update(bird, dt, now, observer, sees) {
+    if (bird.breed === 'busker') {
+      if (now >= bird.groundWait) {
+        if (observer.distanceToSquared(bird.position) < 5 ** 2 && sees(observer, bird.position)) {
+          bird.yaw = Math.atan2(bird.position.x - observer.x, bird.position.z - observer.z);
+        }
+        if (now >= bird.callAt) {
+          onCall('coo', bird);
+          bird.callAt = now + 7;
+        }
+        pose(bird, dt);
+      }
+      return;
+    }
     if (bird.breed === 'loafer') {
       const flock = bird.loaferFlock;
       if (observer.distanceToSquared(bird.position) < 2.05 ** 2 && sees(observer, bird.position)) {

@@ -641,7 +641,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         if (bird.alive) {
           const lookout = bird.breed === 'lookout' && bird.state === 'perched';
           const needsSight = lookout || bird.breed === 'loafer';
-          let closest = (lookout ? 3.4 : needsSight ? 2.05 : 2) ** 2;
+          let closest = (lookout ? 3.4 : needsSight ? 2.05 : bird.breed === 'busker' ? 5 : 2) ** 2;
           observer.position.copy(away);
           for (const player of players.values()) {
             if (!player.health) {

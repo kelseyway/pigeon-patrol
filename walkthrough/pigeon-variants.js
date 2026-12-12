@@ -1,7 +1,8 @@
 export const rarePigeonFlag = 1 << 2;
 export const jackpotPigeonFlag = 1 << 3;
 export const jackpotBonus = 2;
-export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout'];
+export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout', 'busker'];
+export const isGroundBreed = breed => breed === 'loafer' || breed === 'sprinter' || breed === 'busker';
 export const pigeonStandHeight = .21;
 
 export function pigeonFlags(bird) {
@@ -13,7 +14,7 @@ export function pigeonFlags(bird) {
 export function receivePigeonVariant(bird, flags, flockId) {
   const rare = Boolean(flags & rarePigeonFlag);
   const jackpot = Boolean(flags & jackpotPigeonFlag);
-  const breed = pigeonBreeds[(flags >> 4) & 3];
+  const breed = pigeonBreeds[(flags >> 4) & 7];
   if (bird.rare !== rare || bird.jackpot !== jackpot || bird.breed !== breed) {
     setPigeonVariant(bird, rare, breed);
     bird.jackpot = jackpot;
@@ -49,7 +50,7 @@ export function rollPigeonVariant(bird, random) {
 
 export function pigeonWingRate(bird) {
   if (bird.state === 'ground') {
-    return .45;
+    return bird.breed === 'busker' ? 1.8 : .45;
   }
   if (bird.state === 'running') {
     return bird.breed === 'loafer' ? 2.7 : 6.8;

@@ -25,6 +25,7 @@ const neckTints = {
   loafer: new Color('#fff1c8'),
   lookout: new Color('#71ff98'),
   sprinter: new Color('#a7adb9'),
+  busker: new Color('#ff906d'),
 };
 export const fatFootDrop = .045;
 

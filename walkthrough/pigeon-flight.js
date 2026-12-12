@@ -2,7 +2,7 @@ import { MathUtils, Raycaster, Vector3 } from 'three';
 import { createPigeonBreeds } from './pigeon-breeds.js';
 import { createPigeonGround } from './pigeon-ground.js';
 import { fatFootDrop, perchHeight } from './pigeon-model.js';
-import { pigeonStandHeight, pigeonWingRate, rollPigeonVariant } from './pigeon-variants.js';
+import { isGroundBreed, pigeonStandHeight, pigeonWingRate, rollPigeonVariant } from './pigeon-variants.js';
 
 const up = new Vector3(0, 1, 0);
 const down = new Vector3(0, -1, 0);
@@ -244,7 +244,7 @@ export function applyPigeonPose(bird) {
   const amplitude = (bird.glide > 0 ? .065 : bird.takeoff > 0 ? 1.07 : .82)
     * (bird.rare ? .69 : 1) * (1 - bird.fold);
   const wobble = running ? stroke * (bird.breed === 'loafer' ? .14 : .065)
-    : bird.rare ? stroke * .10 * (1 - quiet) : 0;
+    : bird.breed === 'busker' ? stroke * .18 : bird.rare ? stroke * .10 * (1 - quiet) : 0;
   root.rotation.set(landing ? clamp(bird.pitch + quiet * .50, -.34, .34) : perched ? .016 : bird.pitch,
     bird.yaw, bird.bank + wobble, 'YXZ');
   const folded = bird.fold > .83;
@@ -265,6 +265,7 @@ export function applyPigeonPose(bird) {
     joints.feet.position.y += perchHeight(bird) - pigeonStandHeight / bird.root.scale.y;
   }
   joints.tail.scale.x = 1 + quiet * .53 + Math.abs(bird.bank) * .34;
+  if (bird.breed === 'busker') joints.tail.scale.x += .4 * (1 + stroke);
   joints.tail.rotation.y = bird.breed === 'loafer' ? .30 : 0;
   joints.tail.rotation.z = bird.breed === 'loafer' ? -.20 : 0;
   joints.tail.rotation.x = -.12 * Math.sin(bird.phase * .5) * (1 - bird.fold) + quiet * .15;
@@ -629,10 +630,10 @@ export function createFlightController(map, camera, { random = Math.random, onCa
       bird.falling = false;
       bird.pitch = bird.bank = bird.speed = bird.takeoff = bird.glide = bird.fright = 0;
       bird.phase = random() * tau;
-      if ((bird.breed === 'loafer' || bird.breed === 'sprinter') && breeds.spawn(bird, now)) {
+      if (isGroundBreed(bird.breed) && breeds.spawn(bird, now)) {
         return;
       }
-      if (bird.breed === 'sprinter') {
+      if (isGroundBreed(bird.breed)) {
         // A moved prop can briefly cover all the running lanes.
         bird.alive = false;
         bird.state = 'down';
@@ -694,7 +695,7 @@ export function createFlightController(map, camera, { random = Math.random, onCa
       if (!bird.alive || bird.fright > .22) {
         return;
       }
-      if (bird.breed === 'loafer' || bird.breed === 'sprinter') {
+      if (isGroundBreed(bird.breed)) {
         breeds.startle(bird, origin, now);
         return;
       }
@@ -711,7 +712,7 @@ export function createFlightController(map, camera, { random = Math.random, onCa
       }
     },
     update(bird, dt, now) {
-      if (bird.breed === 'loafer' || bird.breed === 'sprinter') {
+      if (isGroundBreed(bird.breed)) {
         breeds.update(bird, dt, now, camera.position, sees);
       } else {
         fly(bird, dt, now);

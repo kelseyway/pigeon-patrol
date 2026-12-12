@@ -38,6 +38,7 @@ Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your unifo
 - **Meeting Loafers** have cream necks and crooked tails. Three to five hide near or under furniture in one or two meeting rooms each round. Listen for a quiet double coo. A startled flock waddles away in single file. Each Loafer awards two bonus hunt points and one kill toward the bazooka.
 - **Corridor Sprinters** have bold wing stripes. They run along the floor around cover, then pause.
 - **Lookouts** have bright green necks. When approached on a perch, they sound an alarm and scatter nearby birds.
+- **Alley Buskers** are a coral-necked duet in the ground-floor back alley. They face an approaching audience, sway, fan their tails, and trade coos. Startle one and it turns away for two seconds before rejoining the performance.
 
 Every breed has an independent 1-in-10 chance to spawn as a fat pigeon with triple health and a distinct hit call.
 
