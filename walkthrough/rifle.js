@@ -6,6 +6,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlleyShotgunAudio, createAlleyShotgunModel } from './alley-shotgun.js';
+import { addFirstPersonHands } from './first-person-hands.js';
 import { createGameSound } from './game-audio.js';
 import { alleyShotgun } from './weapon-rules.js';
 
@@ -17,9 +18,6 @@ function makeViewmodel() {
   const polymer = new MeshStandardMaterial({ color: 0x24292a, roughness: 0.73, metalness: 0.10 });
   const recess = new MeshStandardMaterial({ color: 0x0b0e11, roughness: 0.88, metalness: 0.07 });
   const edges = new MeshStandardMaterial({ color: 0x657177, roughness: 0.42, metalness: 0.59 });
-  const padding = new MeshStandardMaterial({ color: 0x363a33, roughness: 0.83 });
-  const cloth = new MeshStandardMaterial({ color: 0x242a23, roughness: 0.92 });
-  const seam = new MeshStandardMaterial({ color: 0x4f5547, roughness: 0.84 });
   const glass = new MeshStandardMaterial({ color: 0x42696a, roughness: 0.19, metalness: 0.58 });
 
   function piece(geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) {
@@ -129,24 +127,6 @@ function makeViewmodel() {
   block(glass, 0, 0.105, -0.094, 0.050, 0.052, 0.004);
   block(edges, -0.030, 0.126, -0.073, 0.003, 0.006, 0.043);
 
-  function pad(material, x, y, z, width, height, length, tilt = 0) {
-    const shape = new SphereGeometry(1, 12, 7).scale(width, height, length);
-    piece(shape, material, x, y, z, tilt);
-  }
-
-  // First-person sleeve and glove silhouettes. Small trim catches the model light.
-  pad(cloth, -0.050, -0.120, -0.235, 0.043, 0.043, 0.082, -0.28);
-  pad(padding, -0.054, -0.090, -0.251, 0.038, 0.025, 0.055);
-  pad(cloth, -0.071, -0.155, -0.148, 0.049, 0.043, 0.076, -0.30);
-  pad(cloth, 0.041, -0.143, 0.102, 0.043, 0.055, 0.090, -0.35);
-  pad(padding, 0.038, -0.116, 0.083, 0.040, 0.040, 0.051);
-  pad(cloth, 0.062, -0.183, 0.194, 0.053, 0.044, 0.115, -0.30);
-  for (let index = 0; index < 3; index++) {
-    const z = -0.272 + index * 0.027;
-    pad(seam, -0.059, -0.071, z, 0.015, 0.0031, 0.010);
-    pad(recess, -0.079, -0.101, z, 0.014, 0.005, 0.009);
-  }
-
   for (const [material, pieces] of batches) {
     mesh.add(new Mesh(mergeGeometries(pieces), material));
     for (const geometry of pieces) {
@@ -229,8 +209,6 @@ function makeBazookaViewmodel() {
   part(new BoxGeometry(.079, .064, .11), casing, 0, .068, -.15);
   part(new BoxGeometry(.041, .016, .04), trim, 0, .102, -.16);
   part(new BoxGeometry(.065, .14, .07), rubber, 0, -.11, .025, -.18);
-  part(new SphereGeometry(1, 12, 8).scale(.056, .063, .079), rubber, .036, -.11, .04);
-  part(new SphereGeometry(1, 12, 8).scale(.059, .052, .083), rubber, -.042, -.07, -.31);
   return model;
 }
 
@@ -240,7 +218,6 @@ function makeCompactViewmodel(weapon) {
   const base = new Group();
   const metal = new MeshStandardMaterial({ color: pump ? 0x493e34 : 0x313b45, roughness: .48, metalness: .52 });
   const plastic = new MeshStandardMaterial({ color: 0x252820, roughness: .83 });
-  const glove = new MeshStandardMaterial({ color: 0x47493a, roughness: .85 });
   const steel = new MeshStandardMaterial({ color: 0x626b71, roughness: .52, metalness: .55 });
   const end = short ? -.25 : pump ? -.63 : -.43;
   function block(material, w, h, d, x, y, z, tilt = 0) {
@@ -252,8 +229,6 @@ function makeCompactViewmodel(weapon) {
   }
   block(metal, short ? .062 : .087, short ? .06 : .093, -end + .075, 0, 0, end * .5);
   block(plastic, .062, .137, .083, 0, -.082, .032, -.20);
-  block(glove, .10, .096, .079, .018, -.097, .034, -.20);
-  block(glove, .082, .082, .113, -.033, -.052, short ? -.052 : end * .61, .16);
   block(steel, .058, .018, .038, 0, .039, end + .021);
   block(steel, .065, .015, .031, 0, .042, .016);
   if (pump) {
@@ -272,8 +247,10 @@ export function createRifle() {
   const model = new Group();
   const weapons = { carbine: makeViewmodel() };
   let selected = 'carbine';
+  addFirstPersonHands('carbine', weapons.carbine);
   model.add(weapons.carbine);
-  const rest = new Vector3(0.242, -0.238, -0.622);
+  const ready = new Vector3(.206, -.153, -.700);
+  const launcherReady = new Vector3(.212, -.147, -.766);
   const flash = new Sprite(new SpriteMaterial({
     map: flashTexture(),
     blending: AdditiveBlending,
@@ -296,7 +273,9 @@ export function createRifle() {
   const playShot = shotSound();
   const playLaunch = shotSound(true);
   const alleyAudio = createAlleyShotgunAudio();
+  const shellFeedPosition = new Vector3();
   let alleyModel;
+  let poseAlleySupport;
   let pumpElapsed = alleyShotgun.pumpEnd;
   let translation = 0;
   let rotation = 0;
@@ -318,10 +297,11 @@ export function createRifle() {
     const stroke = Math.max(0, slide);
     pump.position.z = .13 * stroke;
     const insertion = duration - reloadRemaining;
+    const feed = Math.min(1, Math.max(0, (insertion - .38) / .78));
+    shellFeedPosition.set(-.13 + feed * .104, -.18 + feed * .113, -.071);
     shell.visible = reloadRemaining > 0 && insertion > .38 && insertion < 1.16;
     if (shell.visible) {
-      const feed = (insertion - .38) / .78;
-      shell.position.set(-.13 + feed * .104, -.18 + feed * .113, -.071);
+      shell.position.copy(shellFeedPosition);
       shell.rotation.set(.53, -.7 + feed * .7, .42);
     } else if (pumpElapsed >= pumpBack && pumpElapsed < pumpEnd) {
       const eject = (pumpElapsed - pumpBack) / (pumpEnd - pumpBack);
@@ -333,12 +313,14 @@ export function createRifle() {
       if (insertion < .96 && insertion + seconds >= .96) alleyAudio.shell();
       if (reloadRemaining <= seconds) alleyAudio.close();
     }
+    poseAlleySupport(shellFeedPosition, reloadRemaining > 0 ? insertion : 0);
   }
 
   function update(dt, movement = 0) {
     const seconds = Math.min(0.08, Math.max(0, dt));
     const move = Math.min(1, Math.max(0, movement));
     const alley = selected === 'alleyShotgun';
+    const rest = selected === 'bazooka' ? launcherReady : ready;
     const reload = Math.sin(Math.PI * reloadRemaining / (alley ? alleyShotgun.reload : .78));
     if (alley) animateAlleyShotgun(Math.max(0, dt));
     stride += (move - stride) * (1 - Math.exp(-seconds * 9));
@@ -349,10 +331,10 @@ export function createRifle() {
     reloadRemaining = Math.max(0, reloadRemaining - (alley ? Math.max(0, dt) : seconds));
     model.position.set(
       rest.x + Math.sin(phase) * (0.002 + 0.006 * stride) + reload * 0.028,
-      rest.y + Math.cos(phase * 2) * (0.002 + 0.005 * stride) - reload * 0.14,
+      rest.y + Math.cos(phase * 2) * (0.002 + 0.005 * stride) - reload * (alley ? .083 : .14),
       rest.z + translation,
     );
-    model.rotation.set(-0.043 + rotation - reload * 0.25, 0.119 + reload * 0.20, 0.018 - reload * 0.16);
+    model.rotation.set(-0.043 + rotation - reload * 0.25, 0.119 + reload * 0.20, (alley ? -.22 : -.07) - reload * 0.12);
     flash.visible = flashRemaining > 0;
     flash.material.opacity = Math.min(1, flashRemaining * 26);
     spark.intensity = flashRemaining * 7;
@@ -374,11 +356,15 @@ export function createRifle() {
         return;
       }
       model.remove(weapons[selected]);
-      if (weapon === 'alleyShotgun') {
-        alleyModel ??= createAlleyShotgunModel(true);
-        weapons[weapon] = alleyModel.root;
-      } else {
-        weapons[weapon] ??= weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon);
+      if (!weapons[weapon]) {
+        if (weapon === 'alleyShotgun') {
+          alleyModel = createAlleyShotgunModel(true);
+          weapons[weapon] = alleyModel.root;
+          poseAlleySupport = addFirstPersonHands(weapon, alleyModel.root, alleyModel.pump);
+        } else {
+          weapons[weapon] = weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon);
+          addFirstPersonHands(weapon, weapons[weapon]);
+        }
       }
       model.add(weapons[weapon]);
       selected = weapon;

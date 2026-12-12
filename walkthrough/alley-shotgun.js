@@ -1,7 +1,7 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DynamicDrawUsage, Group,
   LineBasicMaterial, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Points,
-  PointsMaterial, RingGeometry, SphereGeometry, TorusGeometry, Vector3,
+  PointsMaterial, RingGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { createGameSound } from './game-audio.js';
 import { alleyPickupPosition, alleyShotgun } from './weapon-rules.js';
@@ -12,7 +12,6 @@ const orange = new MeshStandardMaterial({ color: 0xe16d26, metalness: .13, rough
   emissive: 0xb03408, emissiveIntensity: .25 });
 const dark = new MeshStandardMaterial({ color: 0x25282e, metalness: .48, roughness: .39 });
 const brass = new MeshStandardMaterial({ color: 0xe7b561, metalness: .58, roughness: .32 });
-const glove = new MeshStandardMaterial({ color: 0x454744, roughness: .88 });
 const light = new MeshBasicMaterial({ color: 0xffda84 });
 
 function piece(parent, material, geometry, x, y, z) {
@@ -66,8 +65,6 @@ export function createAlleyShotgunModel(firstPerson = false) {
   if (firstPerson) {
     tube(shell, orange, 0, 0, .013, .048);
     tube(shell, brass, 0, .024, .014, .013);
-    piece(pump, glove, new SphereGeometry(1, 10, 8).scale(.057, .053, .081), -.039, -.092, -.376);
-    piece(root, glove, new SphereGeometry(1, 10, 8).scale(.049, .068, .072), .028, -.102, .048);
   }
   return { root, pump, shell };
 }
