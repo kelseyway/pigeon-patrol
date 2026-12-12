@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
+import { createRoom } from './room.js';
+import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
+import { createMatchClient } from '../walkthrough/match-client.js';
+import { arsenal, buySeconds, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
+import { eyeHeight } from '../walkthrough/physics.js';
+import { createPigeonGame } from '../walkthrough/pigeon-game.js';
+import { createShooterUI } from '../walkthrough/shooter-ui.js';
+
+function fixture(t, birds, withWall = false) {
+  t.mock.method(Math, 'random', () => .5);
+  const floor = new Mesh(new BoxGeometry(80, .1, 80), new MeshBasicMaterial());
+  floor.position.y = -.05;
+  floor.userData.prop = true;
+  const collision = new Object3D();
+  collision.add(floor);
+  if (withWall) {
+    const wall = new Mesh(new BoxGeometry(.1, 3, 5), new MeshBasicMaterial());
+    wall.position.set(6, 1.5, 5);
+    collision.add(wall);
+  }
+  collision.updateMatrixWorld(true);
+  collision.raycast = (ray, hits) => {
+    for (const object of collision.children) {
+      object.raycast(ray, hits);
+    }
+  };
+  const slots = birds.map(([breed, x, z, flockId]) => {
+    const node = { position: new Vector3(x, eyeHeight, z), floor: 0 };
+    node.zone = { name: breed, nodes: [node], count: 1 };
+    return { breed, flockId, startZone: node.zone };
+  });
+  const ray = new Raycaster();
+  const direction = new Vector3();
+  const map = {
+    zones: slots.map(slot => slot.startZone), edges: node => [node], nearest: () => [],
+    sweep: () => 0, surface: () => undefined, spawnClear: () => true,
+    clearSegment(from, to) {
+      direction.subVectors(to, from);
+      ray.far = direction.length();
+      ray.set(from, direction.normalize());
+      return !ray.intersectObject(collision, false).length;
+    },
+  };
+  return { slots, collision, map, doors: [], roomPhysics: {
+    reset() {}, update() {}, dispose() {}, takeNetworkState() {}, explode() {}, shoot() {}, blocksMovement() {},
+  }, spawns: [new Vector3(0, 0, 5), new Vector3(-22, 0, 5)].map(position => ({ position, yaw: 0 })) };
+}
+
+function startRoom(t, birds, withWall) {
+  const world = fixture(t, birds, withWall);
+  const room = createRoom('BUFFS', world, world.slots);
+  t.after(() => room.dispose());
+  function add(name) {
+    const messages = [];
+    const player = room.add({ readyState: 1, bufferedAmount: 0, send(data, options) {
+      if (!options?.binary) {
+        messages.push(JSON.parse(data));
+      }
+    } }, name, '');
+    return {
+      player, messages,
+      state: () => messages.findLast(message => message.type === 'state'),
+      current() { return this.state().players.find(entry => entry.id === player.id); },
+      action: (type, fields = {}) => room.action(player, { type, ...fields }),
+    };
+  }
+  const amber = add('Amber');
+  const blue = add('Blue');
+  function step(seconds) {
+    room.tick(seconds);
+    room.tick(0);
+  }
+  step(0);
+  step(buySeconds + .01);
+  assert.equal(amber.state().phase, 'live');
+  return { amber, blue, step };
+}
+
+test('Sprinter kills refresh one Fleet Feet multiplier for walking and sprinting', t => {
+  const { amber, blue, step } = startRoom(t, [['sprinter', 0, 0], ['sprinter', 8, 0]]);
+  amber.action('fire', { yaw: 0, pitch: 0 });
+  step(0);
+  assert.equal(amber.current().buffs.fleetFeet, 12);
+  assert.deepEqual(blue.current().buffs, {});
+
+  function checkPace(peer, sprint, boosted) {
+    const before = peer.player.walk.feet.x;
+    peer.action('input', { side: 1, yaw: 0, sprint });
+    step(.1);
+    assert(Math.abs(peer.player.walk.feet.x - before - movementPace(sprint) * (boosted ? 1.25 : 1) * .1) < 1e-8);
+    peer.action('input', { side: 0 });
+  }
+
+  checkPace(amber, false, true);
+  checkPace(blue, true, false);
+  step(1);
+  amber.player.walk.place(8, 0, 5);
+  amber.action('fire', { yaw: 0, pitch: 0 });
+  step(0);
+  assert.equal(amber.current().buffs.fleetFeet, 12);
+  assert.equal(amber.current().roundPigeons, 2);
+  assert.equal(amber.current().huntScore, 2);
+  assert.equal(amber.current().credits, 950);
+  checkPace(amber, true, true);
+  step(12);
+  assert.deepEqual(amber.current().buffs, {});
+  checkPace(amber, false, false);
+});
+
+test('Lookout reward fires an empty primary without reload and leaves bazooka ammo and reload intact', t => {
+  const { amber, step } = startRoom(t, [['lookout', 0, 0]]);
+  amber.player.primary.ammo = 1;
+  amber.action('fire', { yaw: 0, pitch: 0 });
+  step(0);
+  assert.equal(amber.current().huntScore, 1);
+  assert.equal(amber.current().roundPigeons, 1);
+  assert.equal(amber.current().ammo, 0);
+  assert.equal(amber.current().buffs.bottomlessMagazine, 8);
+
+  const fires = () => amber.messages.filter(message => message.type === 'fire').length;
+  step(.3);
+  amber.action('reload');
+  amber.action('fire', { pitch: 1 });
+  step(0);
+  assert.equal(fires(), 2);
+  assert.equal(amber.current().ammo, 0);
+  assert.equal(amber.current().reload, false);
+
+  amber.player.roundPigeons = bazookaUnlock;
+  amber.action('swapWeapon');
+  step(.3);
+  amber.action('fire', { pitch: 1 });
+  step(0);
+  assert.equal(amber.current().weapon, 'bazooka');
+  assert.equal(amber.current().ammo, 0);
+  amber.action('reload');
+  step(0);
+  assert.equal(amber.current().reload, true);
+  step(bazooka.reload + .01);
+  assert.equal(amber.current().ammo, 1);
+
+  amber.action('swapWeapon');
+  step(8);
+  assert.deepEqual(amber.current().buffs, {});
+  amber.action('fire', { pitch: 1 });
+  step(0);
+  assert.equal(fires(), 3);
+  assert.equal(amber.current().reload, true);
+  step(arsenal.sidearm.reload + .01);
+  assert.equal(amber.current().ammo, arsenal.sidearm.capacity);
+});
+
+test('a Lookout killed by a rocket cancels a primary reload without filling its magazine', t => {
+  const { amber, step } = startRoom(t, [['lookout', 0, 0]]);
+  amber.player.primary.ammo = 3;
+  amber.action('reload');
+  step(0);
+  assert.equal(amber.current().reload, true);
+  amber.player.roundPigeons = bazookaUnlock;
+  amber.action('swapWeapon');
+  amber.action('fire', { yaw: 0, pitch: 0 });
+  step(.3);
+  assert.equal(amber.current().buffs.bottomlessMagazine, 8);
+  assert.equal(amber.current().ammo, 0);
+  amber.action('swapWeapon');
+  step(0);
+  assert.equal(amber.current().ammo, 3);
+  assert.equal(amber.current().reload, false);
+});
+
+test('Birdwatcher grants on sight or proximity, sends private spaced cues with clear paths, and resets each round', t => {
+  const { amber, blue, step } = startRoom(t, [
+    ['loafer', 0, 0, 'meeting'], ['loafer', 4, 6, 'meeting'], ['loafer', -6, 5, 'meeting'],
+    ['loafer', 7, 5, 'across-wall'],
+  ], true);
+  const coos = peer => peer.messages.filter(message => message.type === 'birdwatcherCoo').map(event => event.point);
+  assert.equal(amber.current().buffs.birdwatcher, 15);
+  assert.equal(amber.current().huntScore, 0);
+  assert.equal(amber.current().credits, 800);
+  assert.deepEqual(blue.current().buffs, {});
+  assert.deepEqual(coos(amber), [[4, eyeHeight, 6]]);
+  step(.4);
+  assert.equal(coos(amber).length, 1);
+  step(.41);
+  assert.deepEqual(coos(amber), [[4, eyeHeight, 6], [-6, eyeHeight, 5]]);
+  assert.deepEqual(coos(blue), []);
+
+  step(15);
+  amber.player.walk.place(5.5, 0, 5);
+  amber.action('input', { yaw: -Math.PI / 2 });
+  step(.2);
+  assert.deepEqual(amber.current().buffs, {});
+  assert.equal(coos(amber).length, 2);
+  amber.player.walk.place(0, 0, 2);
+  blue.player.walk.place(0, 0, 2);
+  for (const peer of [amber, blue]) {
+    peer.action('input', { yaw: Math.PI });
+  }
+  step(.2);
+  assert.deepEqual(amber.current().buffs, {});
+  assert.equal(blue.current().buffs.birdwatcher, 15);
+  assert.deepEqual(coos(blue), [[0, eyeHeight, 0]]);
+
+  blue.player.health = 0;
+  step(0);
+  assert.equal(amber.state().phase, 'results');
+  assert.deepEqual(blue.current().buffs, {});
+  step(resultsSeconds + .01);
+  assert.equal(amber.state().phase, 'buy');
+  assert.deepEqual(amber.current().buffs, {});
+  step(buySeconds + .01);
+  assert.equal(amber.current().buffs.birdwatcher, 15);
+});
+
+function stubDocument(t) {
+  const noop = () => {};
+  const context = { createRadialGradient: () => ({ addColorStop: noop }), beginPath: noop,
+    lineTo: noop, moveTo: noop, closePath: noop, fill: noop, ellipse: noop };
+  const element = () => ({ children: [], hidden: false, classList: { toggle: noop, add: noop, remove: noop }, style: {},
+    append(...children) { this.children.push(...children); }, setAttribute: noop, getContext: () => context });
+  const document = { body: element(), createElement: element, createTextNode: noop,
+    createElementNS: () => ({ addEventListener: noop }) };
+  const original = globalThis.document;
+  globalThis.document = document;
+  t.after(() => { globalThis.document = original; });
+  return document;
+}
+
+function recordPans(t) {
+  const pans = [];
+  const original = globalThis.AudioContext;
+  const audioNode = { connect: () => audioNode, disconnect() {}, start() {} };
+  globalThis.AudioContext = class {
+    state = 'running';
+    sampleRate = 8000;
+    createBuffer(channels, length) { return { getChannelData: () => new Float32Array(length) }; }
+    createBufferSource() { return { ...audioNode }; }
+    createGain() { return { ...audioNode, gain: {} }; }
+    createStereoPanner() {
+      const pan = { value: 0 };
+      pans.push(pan);
+      return { ...audioNode, pan };
+    }
+  };
+  t.after(() => { globalThis.AudioContext = original; });
+  return pans;
+}
+
+test('solo buffs update the real HUD and weapon path and clear on reset', t => {
+  const document = stubDocument(t);
+  const pans = recordPans(t);
+  const world = fixture(t, [
+    ['lookout', 0, 0], ['sprinter', 8, 0], ['loafer', 8, -4, 'meeting'], ['loafer', 12, 7, 'meeting'],
+  ]);
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, eyeHeight, 5);
+  const ui = createShooterUI();
+  t.mock.method(ui, 'hit', () => {});
+  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene: new Scene(), ui });
+  game.show(true);
+  const shot = () => {
+    game.setShooting(true);
+    game.setShooting(false);
+  };
+  function find(className, node = document.body) {
+    return node.className === className ? node : node.children.filter(Boolean).map(child => find(className, child)).find(Boolean);
+  }
+  const magazine = find('shooter-magazine');
+  const active = () => find('shooter-buffs').children.filter(row => !row.hidden)
+    .map(row => row.children.map(child => child.textContent).join(' '));
+
+  camera.rotation.x = 1;
+  for (let i = 0; i < 29; i++) {
+    shot();
+    game.update(.11, 0);
+  }
+  camera.rotation.x = 0;
+  shot();
+  assert.equal(magazine.textContent, '∞');
+  assert.deepEqual(active(), ['Bottomless Magazine 8s']);
+  game.update(.11, 0);
+  game.reload();
+  camera.position.x = 8;
+  shot();
+  assert.equal(find('shooter-score').textContent, 'Hunt score · 2');
+  assert.equal(game.fleetFeet, true);
+
+  game.update(.25, 0);
+  assert.deepEqual(active(), ['Fleet Feet 12s', 'Bottomless Magazine 8s', 'Birdwatcher 15s']);
+  assert.equal(pans.length, 1);
+  assert(Math.abs(pans[0].value - 4 / Math.sqrt(20)) < 1e-8);
+  game.update(8, 0);
+  assert.equal(magazine.textContent, '00');
+  assert.deepEqual(active(), ['Fleet Feet 4s', 'Birdwatcher 7s']);
+  shot();
+  assert.equal(find('shooter-weapon-status').textContent, 'Reloading…');
+  game.reset();
+  assert.deepEqual(active(), []);
+  assert.equal(game.fleetFeet, false);
+  assert.equal(magazine.textContent, '30');
+});
+
+test('the multiplayer client predicts with only its authoritative buff time and expires between snapshots', t => {
+  class Socket extends EventTarget {
+    close() {}
+    message(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
+  }
+  const socket = new Socket();
+  const { location, WebSocket } = globalThis;
+  globalThis.location = { href: 'http://localhost' };
+  globalThis.WebSocket = function () { return socket; };
+  t.after(() => {
+    globalThis.location = location;
+    globalThis.WebSocket = WebSocket;
+  });
+  const now = t.mock.method(performance, 'now', () => 3000);
+  const client = createMatchClient({ status() {}, join() {}, state() {} });
+  client.connect({});
+  const speed = () => movementPace(true, client.buffRemaining('fleetFeet') > 0);
+  socket.message({ type: 'joined', id: 'self', state: { phase: 'live', players: [
+    { id: 'other', buffs: { fleetFeet: 10 } }, { id: 'self', buffs: { fleetFeet: 1.2 } },
+  ] } });
+  assert.equal(speed(), 5.125);
+  now.mock.mockImplementation(() => 3900);
+  assert(Math.abs(client.buffRemaining('fleetFeet') - .3) < 1e-8);
+  now.mock.mockImplementation(() => 4201);
+  assert.equal(speed(), 4.1);
+  socket.message({ type: 'state', phase: 'live', players: [{ id: 'self', buffs: { fleetFeet: 12 } }] });
+  assert.equal(speed(), 5.125);
+  socket.message({ type: 'state', phase: 'buy', players: [{ id: 'self', buffs: {} }] });
+  assert.equal(speed(), 4.1);
+  client.disconnect();
+  assert.equal(client.buffRemaining('fleetFeet'), 0);
+});
