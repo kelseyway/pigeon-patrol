@@ -51,3 +51,32 @@ export function prepareGameAudio() {
     // The browser may deny audio in an embedded view; visual feedback remains available.
   }
 }
+
+export function createPigeonHitSound() {
+  const play = createGameSound(.37, (samples, rate) => {
+    const calls = [
+      { start: 0, duration: .13, pitch: 430 },
+      { start: .14, duration: .22, pitch: 365 },
+    ];
+    for (const { start, duration, pitch } of calls) {
+      const offset = Math.round(start * rate);
+      const length = Math.round(duration * rate);
+      let phase = 0;
+      for (let i = 0; i < length && offset + i < samples.length; i++) {
+        const time = i / rate;
+        const progress = time / duration;
+        const attack = Math.min(1, time / .008);
+        const throat = .78 + .22 * Math.sin(2 * Math.PI * 32 * time);
+        const frequency = pitch + 145 * Math.sin(Math.PI * progress) - 120 * progress;
+        phase += 2 * Math.PI * frequency / rate;
+        samples[offset + i] = attack * (1 - progress) ** 1.4 * throat
+          * (.57 * Math.sin(phase) + .27 * Math.sin(phase * 2) + .16 * Math.sin(phase * 3));
+      }
+    }
+  });
+  return (distance = 0) => {
+    if (distance < 38) {
+      play(.7 / (1 + distance * .11));
+    }
+  };
+}

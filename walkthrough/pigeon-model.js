@@ -18,6 +18,13 @@ const glossy = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25 })
 const color = new Color();
 const featherSwatches = [[0, 1], [1, 1], [0, 0], [1, 0]];
 const toeOrigin = -0.143;
+const pigeonRadius = .43;
+const rareTint = new Color('#e7c8a3');
+
+function pigeonBounds(bird) {
+  const { x, y, z } = bird.root.scale;
+  return pigeonRadius * Math.max(x, y, z);
+}
 
 function coat(geometry, tint, swatch) {
   const points = geometry.attributes.position;
@@ -332,14 +339,15 @@ export function createPigeonFlock(scene, count) {
   });
   const clip = new Matrix4();
   const view = new Frustum();
-  const sphere = new Sphere(new Vector3(), 0.43);
+  const sphere = new Sphere();
   const target = new Mesh();
   const hits = [];
 
   return {
-    bird(number) {
+    bird(number, baseScale = .93 + (number % 11) * .012) {
       const root = new Object3D();
       root.rotation.order = 'YXZ';
+      root.scale.setScalar(baseScale);
       const head = new Object3D();
       head.position.set(0, .087, -.105);
       const tail = new Object3D();
@@ -359,11 +367,11 @@ export function createPigeonFlock(scene, count) {
       const [left, right] = wings.map(wing => wing.shoulder);
       root.add(head, tail, feet, folded, left, right);
       const tint = new Color(['#edf0f5', '#faf5eb', '#dee5ec', '#b9c4d8', '#f5e4d1', '#fbfbff'][number % 6]);
-      return { root, tint, joints: { root, head, tail, feet, folded, left, right,
+      return { root, baseScale, tint, joints: { root, head, tail, feet, folded, left, right,
         leftTip: wings[0].wrist, rightTip: wings[1].wrist }, wings };
     },
     hit(bird, ray) {
-      if (ray.ray.distanceSqToPoint(bird.position) > .43 ** 2) {
+      if (ray.ray.distanceSqToPoint(bird.position) > pigeonBounds(bird) ** 2) {
         return Infinity;
       }
       bird.root.updateMatrixWorld();
@@ -387,6 +395,7 @@ export function createPigeonFlock(scene, count) {
       }
       for (const bird of birds) {
         sphere.center.copy(bird.position);
+        sphere.radius = pigeonBounds(bird);
         if (!bird.root.visible || !view.intersectsSphere(sphere)) {
           continue;
         }
@@ -398,7 +407,7 @@ export function createPigeonFlock(scene, count) {
           }
           part.instances.setMatrixAt(part.visible, joint.matrixWorld);
           if (part.varied) {
-            part.instances.setColorAt(part.visible, bird.tint);
+            part.instances.setColorAt(part.visible, bird.rare ? rareTint : bird.tint);
           }
           part.visible++;
         }

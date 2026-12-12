@@ -1,5 +1,6 @@
 import { MathUtils, Raycaster, Vector3 } from 'three';
 import { perchHeight } from './pigeon-model.js';
+import { rollPigeonVariant } from './pigeon-variants.js';
 
 const up = new Vector3(0, 1, 0);
 const down = new Vector3(0, -1, 0);
@@ -324,14 +325,14 @@ export function createFlightController(map, camera) {
       if (!hit || hit.point.y > origin.y - .13 || hit.point.y - floor > 1.85) {
         continue;
       }
-      const scale = bird.root.scale.y;
-      const backX = Math.sin(bird.yaw) * .026 * scale;
-      const backZ = Math.cos(bird.yaw) * .026 * scale;
+      const scale = bird.root.scale;
+      const backX = Math.sin(bird.yaw) * .026 * scale.z;
+      const backZ = Math.cos(bird.yaw) * .026 * scale.z;
       let footHeight = hit.point.y;
       let footing = true;
       for (const side of [-1, 1]) {
-        supportOrigin.set(hit.point.x + backX + rightX * .025 * scale * side,
-          hit.point.y + .10, hit.point.z + backZ + rightZ * .025 * scale * side);
+        supportOrigin.set(hit.point.x + backX + rightX * .025 * scale.x * side,
+          hit.point.y + .10, hit.point.z + backZ + rightZ * .025 * scale.x * side);
         const foot = map.surface(supportOrigin, hit.point.y - .024);
         if (!foot || foot.point.y > hit.point.y + .024) {
           footing = false;
@@ -343,7 +344,7 @@ export function createFlightController(map, camera) {
         continue;
       }
       const point = hit.point.clone();
-      point.y = footHeight + perchHeight * scale;
+      point.y = footHeight + perchHeight * scale.y;
       if (!map.safe(bird.position, point)) {
         continue;
       }
@@ -547,6 +548,7 @@ export function createFlightController(map, camera) {
   const controller = {
     startSpawns() { spawnPositions.length = 0; occupied.clear(); },
     spawn(bird, now, preferred) {
+      rollPigeonVariant(bird);
       const node = chooseSpawn(bird, preferred);
       bird.alive = true;
       bird.falling = false;
