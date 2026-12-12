@@ -3,11 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { collisionMesh, doorLeaves, eyeHeight, stepDoors, WalkingBody } from './physics.js';
+import { createFirstPersonLegs } from './first-person-legs.js';
 import { applyProbeProjection, createLocalFixtures, setupFixtureLights } from './fixture-lights.js';
 import { applyFloorLighting, loadFloorLighting } from './floor-lighting.js';
 import { floorVisibility } from './floor-visibility.js';
 import { createFurnitureDestruction, destructionHullId } from './furniture-destruction.js';
-import { prepareGameAudio } from './game-audio.js';
+import { createFootstepSound, prepareGameAudio } from './game-audio.js';
 import { createMatchClient, createMatchMenu } from './match-client.js';
 import { movementPace } from './match-rules.js';
 import { loadDisplayGrade, officeRendering } from './office-rendering.js';
@@ -18,6 +19,7 @@ import { createGpuTimer, createRenderBudget } from './render-budget.js';
 import { maskReflectiveSurfaces } from './screen-reflections.js';
 import { createShooterUI } from './shooter-ui.js';
 import { loadBakedSurfaceLighting } from './surface-lighting.js';
+import { createWalkingGait } from './walking-gait.js';
 
 const $ = (id) => document.getElementById(id);
 const menu = $('menu');
@@ -28,11 +30,14 @@ const moveCodes = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x252321);
 const camera = new THREE.PerspectiveCamera(61, 1, 0.043, 84);
-const sprintPace = 3.35;
+const sprintPace = movementPace(true);
 camera.rotation.order = 'YXZ';
 const ray = new THREE.Raycaster();
 const viewCenter = new THREE.Vector2();
 const renderBudget = createRenderBudget();
+const playerLegs = createFirstPersonLegs();
+const gait = createWalkingGait(createFootstepSound());
+scene.add(playerLegs.root);
 
 let renderer;
 let rendering;
@@ -110,12 +115,20 @@ function updateCamera() {
   camera.position.set(physics.feet.x, displayY + eyeHeight, physics.feet.z);
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
   camera.updateMatrixWorld(true);
+  playerLegs.root.position.copy(physics.feet);
+  playerLegs.root.rotation.y = yaw;
   updateVisibility(physics.feet);
+}
+
+function resetGait() {
+  gait.reset();
+  playerLegs.reset();
 }
 
 function useDestination(key) {
   const { point, toward } = destinations[key];
   physics.place(point.x, point.y, point.z);
+  resetGait();
   yaw = Math.atan2(point.x - toward.x, point.z - toward.z);
   pitch = -0.04;
   displayY = physics.feet.y;
@@ -128,6 +141,7 @@ function useDestination(key) {
 }
 
 function renderScene() {
+  playerLegs.root.visible = playing && game.alive;
   rendering.draw(highQuality);
   if (playing) {
     game.renderWeapon(renderer);
@@ -259,6 +273,8 @@ function draw(time) {
   if (!matchMenu.shopOpen) {
     match.input(side, forward, sprint, yaw, pitch);
   }
+  const { x, z } = physics.feet;
+  const wasGrounded = physics.grounded;
   if (side || forward) {
     const stride = pace * seconds / (side && forward ? Math.SQRT2 : 1);
     physics.walk((Math.cos(yaw) * side - Math.sin(yaw) * forward) * stride,
@@ -270,6 +286,12 @@ function draw(time) {
     stepDoors(doors, physics.feet, seconds);
   }
   updateCamera();
+  // Only movement resolved by the local walking body can advance the gait.
+  const onFoot = wasGrounded && physics.grounded;
+  const dx = onFoot ? physics.feet.x - x : 0;
+  const dz = onFoot ? physics.feet.z - z : 0;
+  gait.advance(Math.hypot(dx, dz), sprint);
+  playerLegs.update(seconds, gait.phase, dx, dz, pace, sprint);
   roomPhysics.update(seconds, physics.feet);
   game.update(seconds, Math.min(1, Math.abs(side) + Math.abs(forward)) * pace / sprintPace);
   capture?.simulationDone();
@@ -298,6 +320,7 @@ function pause() {
   renderBudget.reset();
   mouseLocked = false;
   keys.clear();
+  resetGait();
   dragStart = undefined;
   if (document.pointerLockElement) {
     document.exitPointerLock();
@@ -376,6 +399,7 @@ function receiveMatchState(state) {
     matchSpawn = player.spawn;
     yaw = player.yaw;
     pitch = player.pitch;
+    resetGait();
   }
   const error = (physics.feet.x - x) ** 2 + (physics.feet.y - y) ** 2 + (physics.feet.z - z) ** 2;
   if (respawned || error > .36 ** 2) {
