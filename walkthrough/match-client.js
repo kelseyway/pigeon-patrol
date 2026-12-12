@@ -91,6 +91,7 @@ export function createMatchClient(handlers) {
     },
     fire(yaw, pitch) { send({ type: 'fire', yaw, pitch }); },
     reload() { send({ type: 'reload' }); },
+    swapWeapon() { send({ type: 'swapWeapon' }); },
     throwGrenade(yaw, pitch) { send({ type: 'throw', yaw, pitch }); },
     door(yaw, pitch) { send({ type: 'door', yaw, pitch }); },
     buy(weapon) { send({ type: 'buy', weapon }); },

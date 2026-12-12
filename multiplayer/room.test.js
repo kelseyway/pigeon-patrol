@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { Object3D, Vector3 } from 'three';
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
-import { buySeconds, resultsSeconds } from '../walkthrough/match-rules.js';
+import { bazooka } from '../walkthrough/bazooka-rules.js';
+import { birdWords, buySeconds, resultsSeconds } from '../walkthrough/match-rules.js';
+import { eyeHeight } from '../walkthrough/physics.js';
+import { rarePigeonFlag } from '../walkthrough/pigeon-variants.js';
 
 function client() {
   const messages = [];
+  const packets = [];
   return {
-    messages, readyState: 1, bufferedAmount: 0,
+    messages, packets, readyState: 1, bufferedAmount: 0,
     send(data, options) {
-      if (!options?.binary) {
+      if (options?.binary) {
+        packets.push(data);
+      } else {
         messages.push(JSON.parse(data));
       }
     },
@@ -79,6 +86,115 @@ test('a live grenade shares damage, the blast and moving furniture with the room
     assert.equal(blue.messages.at(-1).phase, 'buy');
     assert.equal(thrower.grenades, 2);
     assert.deepEqual(world.roomPhysics.takeNetworkState(true), { props: [], glass: [], furniture: [] });
+  } finally {
+    room.dispose();
+  }
+});
+
+test('rare hits and bazooka progress are decided by the room', (t) => {
+  const random = t.mock.method(Math, 'random', () => .05);
+  const nodes = Array.from({ length: 11 }, (_, i) => {
+    const node = { position: new Vector3(i * 8, 1.5, 0), floor: 0 };
+    node.zone = { nodes: [node], count: 1 };
+    return node;
+  });
+  const collision = new Object3D();
+  const room = createRoom('TEST3', {
+    collision, doors: [],
+    map: {
+      zones: nodes.map(node => node.zone), edges: node => [node], nearest: () => [],
+      sweep: () => 0, surface: () => undefined,
+    },
+    roomPhysics: {
+      reset() {}, update() {}, dispose() {}, takeNetworkState() {},
+      explode() {},
+    },
+    spawns: [new Vector3(-8, 0, 5), new Vector3(-25, 0, 5)]
+      .map(position => ({ position, yaw: 0 })),
+  });
+  const amber = client();
+  const player = room.add(amber, 'Amber', '');
+  const state = () => amber.messages.findLast(message => message.type === 'state');
+  const current = () => state().players.find(entry => entry.id === player.id);
+  const latestFire = () => amber.messages.findLast(message => message.type === 'fire');
+  const rareInPacket = index => amber.packets.at(-1).readInt16LE(2 + (index * birdWords + 10) * 2) & rarePigeonFlag;
+  const step = seconds => {
+    room.tick(seconds);
+    room.tick(0);
+  };
+  const swap = () => room.action(player, { type: 'swapWeapon' });
+  function shoot(index) {
+    player.walk.place(nodes[index].position.x, nodes[index].position.y - eyeHeight, 3);
+    room.action(player, { type: 'fire', yaw: 0, pitch: 0 });
+    step(.31);
+  }
+
+  try {
+    assert(rareInPacket(0));
+    for (let hit = 1; hit <= 3; hit++) {
+      shoot(0);
+      const [impact] = latestFire().paths;
+      assert.equal(impact.rarePigeon, true);
+      assert.equal(impact.downed, hit === 3);
+      assert.equal(current().pigeons, Number(hit === 3));
+      assert.equal(current().roundPigeons, 0);
+    }
+
+    random.mock.mockImplementation(() => .5);
+    const opponent = room.add(client(), 'Blue', '');
+    step(.1);
+    step(buySeconds + .01);
+    assert.equal(state().phase, 'live');
+    assert.equal(rareInPacket(0), 0);
+
+    for (let i = 0; i < 9; i++) {
+      shoot(i);
+    }
+    swap();
+    step(0);
+    assert.equal(current().roundPigeons, 9);
+    assert.equal(current().bazookaUnlocked, false);
+    assert.equal(current().weapon, 'sidearm');
+    shoot(9);
+    assert.equal(current().roundPigeons, 10);
+    assert.equal(current().bazookaUnlocked, true);
+    assert.equal(state().players.find(entry => entry.id === opponent.id).bazookaUnlocked, false);
+
+    swap();
+    step(0);
+    assert.equal(current().weapon, 'bazooka');
+    assert.equal(current().primaryWeapon, 'sidearm');
+    assert.equal(current().ammo, 1);
+    shoot(10);
+    assert.equal(latestFire().weapon, 'bazooka');
+    const blast = amber.messages.findLast(message => message.type === 'blast');
+    assert.equal(blast.weapon, 'bazooka');
+    assert.equal(blast.radius, bazooka.radius);
+    assert.equal(blast.pigeonHits.length, 1);
+    assert.equal(current().ammo, 0);
+
+    room.action(player, { type: 'reload' });
+    swap();
+    step(0);
+    assert.equal(current().weapon, 'sidearm');
+    assert.equal(current().ammo, 2);
+    swap();
+    step(0);
+    assert.equal(current().reload, true);
+    swap();
+    step(bazooka.reload + .01);
+    swap();
+    step(0);
+    assert.equal(current().reload, false);
+    assert.equal(current().ammo, 1);
+
+    opponent.health = 0;
+    step(0);
+    step(resultsSeconds + .01);
+    assert.equal(state().phase, 'buy');
+    assert.equal(current().roundPigeons, 0);
+    assert.equal(current().bazookaUnlocked, false);
+    assert.equal(current().weapon, 'sidearm');
   } finally {
     room.dispose();
   }
