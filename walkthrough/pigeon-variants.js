@@ -1,5 +1,6 @@
 export const rarePigeonFlag = 1 << 2;
 export const jackpotPigeonFlag = 1 << 3;
+const giantPigeonFlag = 1 << 7;
 export const jackpotBonus = 2;
 export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout', 'busker'];
 export const isGroundBreed = breed => breed === 'loafer' || breed === 'sprinter' || breed === 'busker';
@@ -9,14 +10,16 @@ export const sprinterSightRange = 2;
 export function pigeonFlags(bird) {
   return Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1
     | (bird.rare ? rarePigeonFlag : 0) | (bird.jackpot ? jackpotPigeonFlag : 0)
-    | pigeonBreeds.indexOf(bird.breed) << 4;
+    | pigeonBreeds.indexOf(bird.breed) << 4 | (bird.giant ? giantPigeonFlag : 0);
 }
 
 export function receivePigeonVariant(bird, flags, flockId) {
   const rare = Boolean(flags & rarePigeonFlag);
   const jackpot = Boolean(flags & jackpotPigeonFlag);
   const breed = pigeonBreeds[(flags >> 4) & 7];
-  if (bird.rare !== rare || bird.jackpot !== jackpot || bird.breed !== breed) {
+  const giant = Boolean(flags & giantPigeonFlag);
+  if (bird.rare !== rare || bird.jackpot !== jackpot || bird.breed !== breed || bird.giant !== giant) {
+    bird.giant = giant;
     setPigeonVariant(bird, rare, breed);
     bird.jackpot = jackpot;
   }
@@ -28,7 +31,9 @@ export function setPigeonVariant(bird, rare, breed = 'common') {
   bird.rare = rare;
   bird.breed = breed;
   bird.jackpot = breed === 'loafer';
-  root.scale.setScalar(baseScale * (rare ? 1.16 : 1));
+  // The folded fat-pigeon mesh measures 0.420 × 0.480 m in its local X/Z axes.
+  if (bird.giant) root.scale.set(4.76, 4.4, 4.17);
+  else root.scale.setScalar(baseScale * (rare ? 1.16 : 1));
   joints.body.visible = !rare;
   joints.belly.visible = rare;
   joints.neck.visible = !rare || breed !== 'common';
@@ -45,7 +50,7 @@ export function setPigeonVariant(bird, rare, breed = 'common') {
 }
 
 export function rollPigeonVariant(bird, random) {
-  setPigeonVariant(bird, random() < .1, bird.breed);
+  setPigeonVariant(bird, bird.giant || random() < .1, bird.breed);
   bird.health = bird.rare ? 3 : 1;
 }
 

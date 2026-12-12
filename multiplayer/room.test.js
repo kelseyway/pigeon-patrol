@@ -11,7 +11,7 @@ import { eyeHeight, WalkingBody } from '../walkthrough/physics.js';
 import { createPigeonBreeds } from '../walkthrough/pigeon-breeds.js';
 import { applyPigeonPose, createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
-import { jackpotBonus, jackpotPigeonFlag, pigeonBreeds, rarePigeonFlag, receivePigeonVariant } from '../walkthrough/pigeon-variants.js';
+import { jackpotBonus, jackpotPigeonFlag, pigeonBreeds, pigeonFlags, rarePigeonFlag, receivePigeonVariant } from '../walkthrough/pigeon-variants.js';
 import { createRocket, createRocketMotion } from '../walkthrough/rocket-motion.js';
 import {
   alleyPickupPosition, alleyPickupReach, alleyShotgun, createAlleyPickupCheck,
@@ -546,6 +546,37 @@ test('an approached Sprinter takes the nearest safe bend out of sight and pauses
   assert.equal(bird.state, 'ground');
   assert(bird.position.equals(nodes[2].position));
   assert.equal(bird.velocity.lengthSq(), 0);
+});
+
+test('the rooftop resident stays giant on respawn and a remote rig reproduces its footprint', () => {
+  const map = { zones: [], roofPerches: [[0, 4, 0], [3, 4, 2], [-3, 4, 2], [2, 4, -3]] };
+  const slots = pigeonSpawnSlots(map);
+  const models = createPigeonFlock(null, slots.length);
+  const birds = slots.map((slot, number) => {
+    const rig = models.bird(number);
+    return { ...rig, ...slot, number, position: rig.root.position, velocity: new Vector3() };
+  });
+  const flight = createFlightController(map, new Object3D(), { random: () => .5 });
+  flight.startRound(birds, 0);
+  assert.equal(birds.length, 4);
+  assert.equal(birds.filter(b => b.giant).length, 1);
+  for (const bird of birds) {
+    const [x, floor, z] = bird.roofPerch;
+    assert.equal(bird.state, 'perched');
+    assert.equal(bird.floorY, floor);
+    flight.scare(bird, new Vector3(), 2);
+    flight.update(bird, .25, 3);
+    assert.equal(bird.position.x, x);
+    assert.equal(bird.position.z, z);
+  }
+  const giant = birds[0];
+  flight.spawn(giant, 15);
+  assert(giant.rare && giant.alive && giant.health === 3);
+  const remote = birds[1];
+  receivePigeonVariant(remote, pigeonFlags(giant), 0);
+  assert(remote.giant && remote.root.scale.equals(giant.root.scale));
+  receivePigeonVariant(remote, 0, 0);
+  assert(!remote.giant && remote.root.scale.x === remote.baseScale);
 });
 
 test('a fat Loafer retains the belly hit geometry and clears its breed pose when reused', () => {

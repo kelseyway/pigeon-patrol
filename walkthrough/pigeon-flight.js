@@ -23,8 +23,13 @@ function label(name) {
 }
 
 export function pigeonSpawnSlots(map) {
-  return map.zones.flatMap(startZone => Array.from({ length: Math.min(startZone.count, startZone.nodes.length) },
+  const slots = map.zones.flatMap(startZone => Array.from({ length: Math.min(startZone.count, startZone.nodes.length) },
     () => ({ startZone })));
+  const roofZone = { name: 'Gallery roof', floor: 1 };
+  for (const [index, roofPerch] of (map.roofPerches ?? []).entries()) {
+    slots.push({ startZone: roofZone, roofPerch, giant: index === 0 });
+  }
+  return slots;
 }
 
 export function createFlightMap(collider, metadata, doors = []) {
@@ -630,6 +635,19 @@ export function createFlightController(map, camera, { random = Math.random, onCa
       bird.falling = false;
       bird.pitch = bird.bank = bird.speed = bird.takeoff = bird.glide = bird.fright = 0;
       bird.phase = random() * tau;
+      if (bird.roofPerch) {
+        bird.zone = bird.startZone;
+        bird.position.fromArray(bird.roofPerch);
+        bird.floorY = bird.position.y;
+        bird.position.y += perchHeight(bird) * bird.root.scale.y;
+        bird.state = 'perched';
+        bird.fold = bird.quiet = 1;
+        bird.yaw = bird.nextYaw = random() * tau;
+        bird.turnAt = now + 2 + random() * 6;
+        bird.velocity.set(0, 0, 0);
+        applyPigeonPose(bird);
+        return;
+      }
       if (isGroundBreed(bird.breed) && breeds.spawn(bird, now)) {
         return;
       }
@@ -695,6 +713,11 @@ export function createFlightController(map, camera, { random = Math.random, onCa
       if (!bird.alive || bird.fright > .22) {
         return;
       }
+      if (bird.roofPerch) {
+        bird.nextYaw = Math.atan2(bird.position.x - origin.x, bird.position.z - origin.z);
+        bird.turnAt = now + 2;
+        return;
+      }
       if (isGroundBreed(bird.breed)) {
         breeds.startle(bird, origin, now);
         return;
@@ -712,7 +735,15 @@ export function createFlightController(map, camera, { random = Math.random, onCa
       }
     },
     update(bird, dt, now) {
-      if (isGroundBreed(bird.breed)) {
+      if (bird.roofPerch) {
+        if (now >= bird.turnAt) {
+          bird.nextYaw = bird.yaw + (random() - .5) * Math.PI;
+          bird.turnAt = now + 4 + random() * 8;
+          if (bird.giant) onCall('coo', bird);
+        }
+        bird.yaw += turn(bird.yaw, bird.nextYaw, dt * (bird.giant ? .5 : 1.6));
+        poseGround(bird, dt);
+      } else if (isGroundBreed(bird.breed)) {
         breeds.update(bird, dt, now, camera.position, sees);
       } else {
         fly(bird, dt, now);

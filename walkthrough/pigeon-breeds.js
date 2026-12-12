@@ -55,6 +55,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
       bird.loaferFlock = null;
       bird.groundSpawn = null;
       bird.breed = 'common';
+      if (bird.roofPerch) continue;
       if (assigned.has(bird.startZone)) {
         continue;
       }
@@ -75,7 +76,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
       const front = spots.find(node => node.position.x > -8.3);
       const partner = front && spots.find(node => node.position.x < -9.9 && ground.path(front.position, node.position));
       if (partner) {
-        const duet = birds.filter(bird => bird.breed === 'common').slice(-2);
+        const duet = birds.filter(bird => bird.breed === 'common' && !bird.roofPerch).slice(-2);
         duet.forEach((bird, index) => {
           bird.breed = 'busker';
           bird.groundSpawn = { zone: ground.alley, node: index ? partner : front };
@@ -85,7 +86,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     }
 
     // Keep the existing population and leave the other breeds in their assigned slots.
-    const slots = birds.filter(bird => bird.breed === 'common');
+    const slots = birds.filter(bird => bird.breed === 'common' && !bird.roofPerch);
     if (slots.length < 15) return;
     let slot = Math.floor(random() * slots.length);
     let extra = Math.min(3, slots.length - 15);
