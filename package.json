@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "start": "node multiplayer/server.js",
-    "test": "node --test multiplayer/room.test.js"
+    "test": "node --test multiplayer/room.test.js perf/metrics.test.js",
+    "perf": "node perf/run.js",
+    "perf:compare": "node perf/run.js --compare"
   },
   "engines": {
     "node": ">=20"
@@ -12,5 +14,8 @@
   "dependencies": {
     "three": "0.180.0",
     "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
   }
 }
