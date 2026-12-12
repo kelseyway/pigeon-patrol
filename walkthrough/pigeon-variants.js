@@ -1,14 +1,36 @@
 export const rarePigeonFlag = 1 << 2;
 export const jackpotPigeonFlag = 1 << 3;
 export const jackpotBonus = 2;
+export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout'];
+export const pigeonStandHeight = .21;
 
-export function setPigeonVariant(bird, rare, jackpot) {
+export function pigeonFlags(bird) {
+  return Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1
+    | (bird.rare ? rarePigeonFlag : 0) | (bird.jackpot ? jackpotPigeonFlag : 0)
+    | pigeonBreeds.indexOf(bird.breed) << 4;
+}
+
+export function receivePigeonVariant(bird, flags, flockId) {
+  const rare = Boolean(flags & rarePigeonFlag);
+  const jackpot = Boolean(flags & jackpotPigeonFlag);
+  const breed = pigeonBreeds[(flags >> 4) & 3];
+  if (bird.rare !== rare || bird.jackpot !== jackpot || bird.breed !== breed) {
+    setPigeonVariant(bird, rare, breed);
+    bird.jackpot = jackpot;
+  }
+  bird.flockId = flockId & 0xffff;
+}
+
+export function setPigeonVariant(bird, rare, breed = 'common') {
   const { baseScale, root, joints, wings } = bird;
   bird.rare = rare;
-  bird.jackpot = jackpot;
-  root.scale.setScalar(baseScale * (rare ? 1.16 : jackpot ? 1.12 : 1));
+  bird.breed = breed;
+  bird.jackpot = breed === 'loafer';
+  root.scale.setScalar(baseScale * (rare ? 1.16 : 1));
   joints.body.visible = !rare;
   joints.belly.visible = rare;
+  joints.neck.visible = !rare || breed !== 'common';
+  joints.neck.position.set(0, rare ? .068 : 0, rare ? -.068 : 0);
   joints.head.position.set(0, rare ? .153 : .087, rare ? -.123 : -.105);
   joints.head.scale.setScalar(rare ? 1.08 : 1);
   joints.tail.position.set(0, rare ? -.042 : -.024, rare ? .165 : .114);
@@ -20,20 +42,23 @@ export function setPigeonVariant(bird, rare, jackpot) {
   }
 }
 
-export function rollPigeonVariant(bird) {
-  setPigeonVariant(bird, Math.random() < .1, Boolean(bird.jackpotSlot));
+export function rollPigeonVariant(bird, random) {
+  setPigeonVariant(bird, random() < .1, bird.breed);
   bird.health = bird.rare ? 3 : 1;
 }
 
 export function pigeonWingRate(bird) {
+  if (bird.state === 'ground') {
+    return .45;
+  }
+  if (bird.state === 'running') {
+    return bird.breed === 'loafer' ? 2.7 : 6.8;
+  }
   if (bird.state === 'perched') {
     return .85;
   }
   if (bird.rare) {
     return bird.takeoff ? 6 : 4.7;
-  }
-  if (bird.jackpot) {
-    return 3.8;
   }
   return bird.takeoff ? 9.15 : bird.state === 'landing' ? 6.35 : 7.5;
 }

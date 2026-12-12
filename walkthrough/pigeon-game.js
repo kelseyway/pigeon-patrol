@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { bazooka, bazookaUnlock } from './bazooka-rules.js';
 import { cooRange, createBirdBuffs, hasBottomlessMagazine } from './bird-buffs.js';
 import { createBloodEffects } from './blood-effects.js';
-import { createPigeonCooSound, createPigeonHitSound } from './game-audio.js';
+import { createPigeonCallSound, createPigeonCooSound, createPigeonHitSound } from './game-audio.js';
 import { createGrenades } from './grenades.js';
 import { createMatchAvatars } from './match-avatars.js';
 import { angleUnit, arsenal, birdStates, birdWords, coordinatesUnit } from './match-rules.js';
 import { applyPigeonPose, createFlightController, createFlightMap, pigeonSpawnSlots } from './pigeon-flight.js';
 import { createPigeonFlock } from './pigeon-model.js';
-import { jackpotBonus, jackpotPigeonFlag, pigeonWingRate, rarePigeonFlag, setPigeonVariant } from './pigeon-variants.js';
+import { jackpotBonus, pigeonWingRate, receivePigeonVariant } from './pigeon-variants.js';
 import { createRifle } from './rifle.js';
 import { createRocketEffects } from './rocket-effects.js';
 import { createRocket, createRocketMotion } from './rocket-motion.js';
@@ -25,7 +25,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
   const playRareHit = createPigeonHitSound();
   const playCoo = createPigeonCooSound();
   const buffs = createBirdBuffs();
-  const flight = createFlightController(map, camera);
+  const playCall = createPigeonCallSound();
+  const callPoint = new THREE.Vector3();
+  const flight = createFlightController(map, camera, { onCall: (kind, bird) => soundCall(kind, bird.position) });
   const flock = createPigeonFlock(scene, Math.max(96, slots.length));
   const avatars = createMatchAvatars(scene);
   const birds = slots.map((slot, number) => {
@@ -140,7 +142,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       const distance = bird.position.distanceToSquared(camera.position);
       if (distance < nearest) {
         nearest = distance;
-        next = (bird.jackpot ? 'Jackpot · ' : '') + bird.zone.name + (bird.zone.name === 'Stairwell'
+        next = bird.zone.name + (bird.zone.name === 'Stairwell'
           ? '' : bird.floorY > 0 ? ' · Upper floor' : ' · Ground floor');
       }
     }
@@ -267,11 +269,7 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
         poses[offset + 2] / coordinatesUnit);
       const phase = poses[offset + 6] / angleUnit;
       const flags = poses[offset + 10];
-      const rare = Boolean(flags & rarePigeonFlag);
-      const jackpot = Boolean(flags & jackpotPigeonFlag);
-      if (bird.rare !== rare || bird.jackpot !== jackpot) {
-        setPigeonVariant(bird, rare, jackpot);
-      }
+      receivePigeonVariant(bird, flags, poses[offset + 11]);
       if (!bird.state || bird.state === 'down' || bird.position.distanceToSquared(bird.target) > 4) {
         bird.position.copy(bird.target);
         bird.phase = phase;
@@ -297,6 +295,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
       if (network.canFire && network.self?.health && buffRemaining('birdwatcher') > 0) {
         cooAt(cooPosition.fromArray(event.point));
       }
+      return;
+    }
+    if (event.type === 'birdCall') {
+      soundCall(event.kind, callPoint.fromArray(event.point));
       return;
     }
     if (event.type === 'jackpot' && event.player === network.identity.id) {
@@ -396,10 +398,17 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     }
     bird.alive = false;
     bird.falling = true;
-    bird.respawnAt = now + respawnDelay + Math.random() * 2.6;
+    bird.respawnAt = bird.breed === 'loafer' ? Infinity : now + respawnDelay + Math.random() * 2.6;
     bird.velocity.multiplyScalar(.40).addScaledVector(direction, explosive ? 2.9 : 1.05);
     bird.velocity.y += explosive ? 1.2 : 0.28;
     blood.burst(bird.position, direction, bird.floorY, explosive ? 86 : 112, explosive ? 1.5 : 1.12);
+  }
+
+  function soundCall(kind, point) {
+    const distance = camera.position.distanceTo(point);
+    if (distance < 10 && Math.abs(camera.position.y - point.y) < 3) {
+      playCall(kind, distance, !map.sees(camera.position, point));
+    }
   }
 
   function soundRareHit(point) {
@@ -527,9 +536,8 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     blood.reset();
     grenades.reset();
     clearRockets();
-    flight.startSpawns();
+    flight.startRound(birds, now);
     for (const bird of birds) {
-      flight.spawn(bird, now, bird.startZone);
       bird.root.visible = bird.state !== 'down' && visible(bird);
     }
     flock.draw(birds, camera);
@@ -574,6 +582,8 @@ export function createPigeonGame({ scene, camera, collider, metadata, ui, roomPh
     },
     receiveMatch(state, resetWorld) {
       if (resetWorld) {
+        onlineBirds = [];
+        onlineAlive = 0;
         grenades.reset();
         clearRockets();
         ui.clearJackpot();

@@ -1,13 +1,14 @@
 import { MathUtils, Raycaster, Vector3 } from 'three';
+import { createPigeonBreeds } from './pigeon-breeds.js';
+import { createPigeonGround } from './pigeon-ground.js';
 import { fatFootDrop, perchHeight } from './pigeon-model.js';
-import { pigeonWingRate, rollPigeonVariant } from './pigeon-variants.js';
+import { pigeonStandHeight, pigeonWingRate, rollPigeonVariant } from './pigeon-variants.js';
 
 const up = new Vector3(0, 1, 0);
 const down = new Vector3(0, -1, 0);
 const clamp = MathUtils.clamp;
 const tau = Math.PI * 2;
 const cellSize = 3;
-const jackpotRooms = new Set(['Boardroom A', 'Meeting Room B', 'Meeting Room E', 'Meeting H', 'Meeting Room O']);
 const axes = [up, down, new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
   new Vector3(0, 0, 1), new Vector3(0, 0, -1)];
 const worldPoint = ([x, north, y]) => new Vector3(x, y, -north);
@@ -23,7 +24,7 @@ function label(name) {
 
 export function pigeonSpawnSlots(map) {
   return map.zones.flatMap(startZone => Array.from({ length: Math.min(startZone.count, startZone.nodes.length) },
-    (_, index) => ({ startZone, jackpotSlot: index === 0 && Boolean(startZone.jackpot) })));
+    () => ({ startZone })));
 }
 
 export function createFlightMap(collider, metadata) {
@@ -143,21 +144,21 @@ export function createFlightMap(collider, metadata) {
     }
   }
 
-  function clearSegment(from, to, planning, props = false, width = .16) {
+  function clearSegment(from, to, planning, props = false, width = .16, groundPadding) {
     vector.subVectors(to, from);
     const length = vector.length();
-    if (length < 0.12) {
+    if (length < (groundPadding === undefined ? .12 : .005)) {
       return true;
     }
     vector.divideScalar(length);
-    if (contact(from, vector, length + 0.075, planning, props)) {
+    if (contact(from, vector, length + (groundPadding ?? .075), planning, props)) {
       return false;
     }
     if (width) {
       lateral.crossVectors(vector, up).normalize();
       for (const offset of [-width, width]) {
         point.copy(from).addScaledVector(lateral, offset);
-        if (contact(point, vector, length, planning, props)) {
+        if (contact(point, vector, length + (groundPadding ?? 0), planning, props)) {
           return false;
         }
       }
@@ -196,19 +197,14 @@ export function createFlightMap(collider, metadata) {
   function spawnClear(position, clearance) {
     return !axes.some(direction => contact(position, direction, clearance, false, 'all'));
   }
-  for (const area of activeZones) {
-    if (!jackpotRooms.has(area.name)) {
-      continue;
-    }
-    const nodes = area.nodes.filter(node => spawnClear(node.position, .34));
-    for (const node of nodes) {
-      node.patrol = nodes.filter(next => next !== node
-        && clearSegment(node.position, next.position, false, 'all', .28));
-    }
-    area.jackpot = nodes.some(node => node.patrol.length);
-  }
   return {
     upper,
+    ground: createPigeonGround(activeZones, metadata, upper, contact, clearSegment),
+    sees(from, to) {
+      vector.subVectors(to, from);
+      const distance = vector.length();
+      return distance < .08 || !contact(from, vector.divideScalar(distance), distance - .04, false, 'all');
+    },
     zones: activeZones,
     edges,
     clearSegment,
@@ -241,11 +237,14 @@ export function applyPigeonPose(bird) {
   const { root, joints, wings } = bird;
   const perched = bird.state === 'perched';
   const landing = bird.state === 'landing';
+  const grounded = bird.state === 'ground' || bird.state === 'running';
+  const running = bird.state === 'running';
   const quiet = bird.quiet ?? 0;
   const stroke = Math.sin(bird.phase);
   const amplitude = (bird.glide > 0 ? .065 : bird.takeoff > 0 ? 1.07 : .82)
-    * (bird.rare ? .69 : bird.jackpot ? .60 : 1) * (1 - bird.fold);
-  const wobble = bird.rare ? stroke * .10 * (1 - quiet) : 0;
+    * (bird.rare ? .69 : 1) * (1 - bird.fold);
+  const wobble = running ? stroke * (bird.breed === 'loafer' ? .14 : .065)
+    : bird.rare ? stroke * .10 * (1 - quiet) : 0;
   root.rotation.set(landing ? clamp(bird.pitch + quiet * .50, -.34, .34) : perched ? .016 : bird.pitch,
     bird.yaw, bird.bank + wobble, 'YXZ');
   const folded = bird.fold > .83;
@@ -261,14 +260,26 @@ export function applyPigeonPose(bird) {
       side * (Math.sin(bird.phase - .77) * .40 * (1 - bird.fold) - .18 * bird.fold));
   }
   joints.feet.position.y = 0.048 * (1 - quiet) - (bird.rare ? fatFootDrop : 0);
-  joints.feet.rotation.x = -.68 * (1 - quiet);
+  joints.feet.rotation.x = running ? Math.sin(bird.phase * 2) * .16 : -.68 * (1 - quiet);
+  if (grounded) {
+    joints.feet.position.y += perchHeight(bird) - pigeonStandHeight / bird.root.scale.y;
+  }
   joints.tail.scale.x = 1 + quiet * .53 + Math.abs(bird.bank) * .34;
+  joints.tail.rotation.y = bird.breed === 'loafer' ? .30 : 0;
+  joints.tail.rotation.z = bird.breed === 'loafer' ? -.20 : 0;
   joints.tail.rotation.x = -.12 * Math.sin(bird.phase * .5) * (1 - bird.fold) + quiet * .15;
   joints.head.rotation.y = perched ? .42 * Math.sin(bird.phase + bird.number * 5.9) : -root.rotation.z * .35;
-  joints.head.rotation.x = perched ? .12 * stroke : -root.rotation.x * .69;
+  const peck = bird.state === 'ground' && bird.breed === 'loafer' ? Math.max(0, stroke) ** 6 : 0;
+  joints.head.rotation.x = grounded ? -.84 * peck + (running ? .14 * stroke : 0)
+    : perched ? .12 * stroke : -root.rotation.x * .69;
+  joints.head.position.y = (bird.rare ? .153 : .087) - peck * .047;
+  joints.head.position.z = (bird.rare ? -.123 : -.105) - peck * .038;
 }
 
-export function createFlightController(map, camera) {
+export function createFlightController(map, camera, { random = Math.random, onCall = () => {} } = {}) {
+  let population = [];
+  const sees = map.sees ?? (() => true);
+  const breeds = createPigeonBreeds(map.ground, random, onCall, poseGround);
   const desired = new Vector3();
   const heading = new Vector3();
   const forward = new Vector3();
@@ -281,6 +292,11 @@ export function createFlightController(map, camera) {
   const nearCamera = new Vector3();
   const occupied = new Map();
   const spawnPositions = [];
+
+  function poseGround(bird, dt) {
+    bird.phase += dt * tau * pigeonWingRate(bird);
+    applyPigeonPose(bird);
+  }
 
   function pose(bird, dt) {
     const perched = bird.state === 'perched';
@@ -301,11 +317,11 @@ export function createFlightController(map, camera) {
       desired.subVectors(node.position, bird.position);
       const distance = desired.length();
       if (distance < .33 || ((width !== null || node.zone !== bird.zone)
-          && !map.clearSegment(bird.position, node.position, false, bird.jackpot ? 'all' : true, width ?? .15))) {
+          && !map.clearSegment(bird.position, node.position, false, true, width ?? .15))) {
         continue;
       }
       desired.divideScalar(distance);
-      let score = heading.dot(desired) * 1.55 + Math.random() * 1.55 + Math.min(distance, 5.8) * .16;
+      let score = heading.dot(desired) * 1.55 + random() * 1.55 + Math.min(distance, 5.8) * .16;
       if (node === bird.previous) {
         score -= 2.1;
       }
@@ -322,9 +338,6 @@ export function createFlightController(map, camera) {
   }
 
   function redirect(bird, repel) {
-    if (bird.jackpot) {
-      return nextNode(bird, bird.zone.nodes.filter(node => node.patrol?.length), repel, .27);
-    }
     const options = map.nearest(bird.position, 4.8).slice(0, 15).map(({ node }) => node);
     if (bird.rare) {
       return nextNode(bird, options, repel, .24);
@@ -393,7 +406,7 @@ export function createFlightController(map, camera) {
       }
       ground ??= perch;
     }
-    return ground;
+    return bird.breed === 'lookout' ? undefined : ground;
   }
 
   function takeOff(bird, now, repel) {
@@ -401,7 +414,7 @@ export function createFlightController(map, camera) {
     bird.perch = null;
     bird.landing = null;
     bird.takeoff = .56;
-    bird.landAt = now + (bird.rare ? 3 + Math.random() * 4 : 8 + Math.random() * 12);
+    bird.landAt = now + (bird.breed === 'lookout' ? 4 + random() * 4 : bird.rare ? 3 + random() * 4 : 8 + random() * 12);
     const target = redirect(bird, repel);
     if (target) {
       bird.goal = target;
@@ -415,25 +428,25 @@ export function createFlightController(map, camera) {
     bird.velocity.set(0, 0, 0);
     bird.speed = bird.bank = bird.pitch = 0;
     bird.landing = null;
-    bird.restUntil = now + (bird.rare ? 5 + Math.random() * 5 : 2.4 + Math.random() * 4.1);
-    perch.checkAt = now + 0.2 + Math.random() * 0.25;
+    bird.restUntil = now + (bird.breed === 'lookout' ? 15 + random() * 9 : bird.rare ? 5 + random() * 5 : 2.4 + random() * 4.1);
+    perch.checkAt = now + 0.2 + random() * 0.25;
   }
 
   function chooseSpawn(bird, preferred) {
     let best;
     let bestScore = -Infinity;
-    const spacing = bird.jackpot ? .72 : 2.2;
+    const spacing = 2.2;
     camera.getWorldDirection(cameraHeading);
     for (const zone of preferred ? [preferred] : map.zones) {
       const population = occupied.get(zone) ?? 0;
       for (const node of zone.nodes) {
-        if (!(bird.jackpot ? node.patrol?.length : map.edges(node).length)
+        if (!map.edges(node).length
             || spawnPositions.some(p => p.distanceToSquared(node.position) < spacing ** 2)) {
           continue;
         }
         nearCamera.subVectors(node.position, camera.position);
         const distance = nearCamera.length();
-        let score = Math.random() * 3 - population * (preferred ? 0 : 2.8);
+        let score = random() * 3 - population * (preferred ? 0 : 2.8);
         if (!preferred) {
           if (node.zone === bird.zone) {
             score -= 1.5;
@@ -445,13 +458,13 @@ export function createFlightController(map, camera) {
         if (distance < 1.4) {
           score -= 20;
         }
-        if (score > bestScore && (!(bird.jackpot || bird.rare) || map.spawnClear(node.position, .29))) {
+        if (score > bestScore && (!bird.rare || map.spawnClear(node.position, .29))) {
           best = node;
           bestScore = score;
         }
       }
     }
-    return best ?? (bird.jackpot ? undefined : preferred?.nodes[0] ?? map.zones[0].nodes[0]);
+    return best ?? preferred?.nodes[0] ?? map.zones[0].nodes[0];
   }
 
   function perchIsStable(perch) {
@@ -472,7 +485,19 @@ export function createFlightController(map, camera) {
   function fly(bird, dt, now) {
     if (bird.state === 'perched') {
       const perch = bird.perch;
-      if (now >= bird.restUntil || bird.position.distanceToSquared(camera.position) < (bird.rare ? 1.18 : 1.7) ** 2) {
+      const lookout = bird.breed === 'lookout';
+      const near = bird.position.distanceToSquared(camera.position) < (lookout ? 3.4 : bird.rare ? 1.18 : 1.7) ** 2;
+      if (lookout && near && sees(camera.position, bird.position)) {
+        controller.scare(bird, camera.position, now);
+        onCall('alarm', bird);
+        for (const neighbour of population) {
+          if (neighbour !== bird && neighbour.alive && Math.abs(neighbour.floorY - bird.floorY) < .1
+              && neighbour.position.distanceToSquared(bird.position) < 4.8 ** 2
+              && sees(bird.position, neighbour.position)) {
+            controller.scare(neighbour, bird.position, now);
+          }
+        }
+      } else if (now >= bird.restUntil || (!lookout && near)) {
         takeOff(bird, now, camera.position);
       } else if (now >= perch.checkAt) {
         perch.checkAt = now + .38;
@@ -496,7 +521,7 @@ export function createFlightController(map, camera) {
       const rightHit = map.sweep(bird.position, left, wingRoom);
       const leftHit = map.sweep(bird.position, left.negate(), wingRoom);
       bird.tuck = rightHit !== undefined || leftHit !== undefined ? .32 : 0;
-      bird.wingCheckAt = now + .18 + Math.random() * .16;
+      bird.wingCheckAt = now + .18 + random() * .16;
     }
     bird.glide = Math.max(0, bird.glide - dt);
     bird.takeoff = Math.max(0, bird.takeoff - dt);
@@ -515,8 +540,8 @@ export function createFlightController(map, camera) {
       const reached = bird.goal;
       bird.zone = reached.zone;
       bird.floorY = reached.stair ? (bird.position.y > map.upper + .1 ? map.upper : 0) : reached.floor;
-      if (!bird.jackpot && now > bird.landAt && bird.fright <= 0 && !reached.stair) {
-        bird.landAt = now + 4 + Math.random() * 6;
+      if (now > bird.landAt && bird.fright <= 0 && !reached.stair) {
+        bird.landAt = now + 4 + random() * 6;
         const perch = landCandidate(bird, reached.position);
         if (perch) {
           bird.state = 'landing';
@@ -524,19 +549,13 @@ export function createFlightController(map, camera) {
         }
       }
       if (bird.state !== 'landing') {
-        const options = bird.jackpot ? reached.patrol ?? [] : map.edges(reached);
-        const next = nextNode(bird, options, null, bird.rare || bird.jackpot ? .25 : null) ?? redirect(bird);
+        const next = nextNode(bird, map.edges(reached), null, bird.rare ? .25 : null) ?? redirect(bird);
         if (next) {
           bird.previous = reached;
           bird.goal = next;
-        } else if (bird.jackpot) {
-          bird.speed = 0;
-          bird.velocity.set(0, 0, 0);
-          pose(bird, dt);
-          return;
         }
-        if (bird.jackpot || (bird.speed > 4.9 && bird.fright <= 0 && Math.random() < .23)) {
-          bird.glide = bird.jackpot ? .68 : .25 + Math.random() * .38;
+        if (bird.speed > 4.9 && bird.fright <= 0 && random() < .23) {
+          bird.glide = .25 + random() * .38;
         }
       }
     }
@@ -572,18 +591,17 @@ export function createFlightController(map, camera) {
     bird.velocity.copy(forward).multiplyScalar(bird.speed);
     const step = Math.min(bird.speed * dt, distance + .08);
     const padding = landingNow ? .052 : bird.rare ? .24 : .13;
-    const props = bird.jackpot ? 'all' : true;
-    const hit = map.sweep(bird.position, forward, step + padding, props, bird.rare ? .19 : 0);
+    const hit = map.sweep(bird.position, forward, step + padding, true, bird.rare ? .19 : 0);
     if (hit !== undefined) {
       const contactMargin = padding - (landingNow ? .004 : .020);
       bird.position.addScaledVector(forward, Math.max(0, hit - contactMargin));
       bird.speed *= .55;
       if (now >= bird.repathAt) {
-        bird.repathAt = now + .13 + Math.random() * .09;
+        bird.repathAt = now + .13 + random() * .09;
         if (landingNow) {
           takeOff(bird, now);
         } else {
-          const next = redirect(bird) ?? (bird.jackpot ? undefined : recover(bird));
+          const next = redirect(bird) ?? recover(bird);
           if (next) {
             bird.goal = next;
           }
@@ -596,11 +614,30 @@ export function createFlightController(map, camera) {
   }
 
   const controller = {
-    startSpawns() { spawnPositions.length = 0; occupied.clear(); },
+    startRound(birds, now) {
+      population = birds;
+      spawnPositions.length = 0;
+      occupied.clear();
+      breeds.assign(birds, now);
+      for (const bird of birds) {
+        controller.spawn(bird, now, bird.startZone);
+      }
+    },
     spawn(bird, now, preferred) {
-      rollPigeonVariant(bird);
-      if (bird.jackpot) {
-        preferred = bird.startZone;
+      rollPigeonVariant(bird, random);
+      bird.alive = true;
+      bird.falling = false;
+      bird.pitch = bird.bank = bird.speed = bird.takeoff = bird.glide = bird.fright = 0;
+      bird.phase = random() * tau;
+      if ((bird.breed === 'loafer' || bird.breed === 'sprinter') && breeds.spawn(bird, now)) {
+        return;
+      }
+      if (bird.breed === 'sprinter') {
+        // A moved prop can briefly cover all the running lanes.
+        bird.alive = false;
+        bird.state = 'down';
+        bird.respawnAt = now + 1;
+        return;
       }
       const node = chooseSpawn(bird, preferred);
       if (!node) {
@@ -609,34 +646,28 @@ export function createFlightController(map, camera) {
         bird.respawnAt = now + .5;
         return;
       }
-      bird.alive = true;
-      bird.falling = false;
       bird.position.copy(node.position);
       bird.floorY = node.floor;
       bird.zone = node.zone;
       bird.previous = node;
-      const options = bird.jackpot ? node.patrol : map.edges(node);
-      bird.goal = options[Math.floor(Math.random() * options.length)] ?? node;
+      const options = map.edges(node);
+      bird.goal = options[Math.floor(random() * options.length)] ?? node;
       desired.subVectors(bird.goal.position, node.position);
       bird.yaw = Math.atan2(-desired.x, -desired.z);
-      bird.goal = nextNode(bird, options, null, bird.rare || bird.jackpot ? .25 : null) ?? bird.goal;
+      bird.goal = nextNode(bird, options, null, bird.rare ? .25 : null) ?? bird.goal;
       desired.subVectors(bird.goal.position, node.position);
       bird.yaw = Math.atan2(-desired.x, -desired.z);
-      bird.pitch = 0;
-      bird.bank = 0;
-      bird.speed = bird.jackpot ? .85 : bird.rare ? 1.45 : 2.5 + Math.random() * 2;
-      bird.cruise = bird.jackpot ? 1.35 : bird.rare ? 2.4 + Math.random() * .65 : 4.7 + Math.random() * 2.8;
-      bird.phase = Math.random() * tau;
+      bird.speed = bird.rare ? 1.45 : 2.5 + random() * 2;
+      bird.cruise = bird.rare ? 2.4 + random() * .65 : 4.7 + random() * 2.8;
       bird.fold = 0;
-      bird.takeoff = bird.glide = bird.fright = 0;
       bird.repathAt = 0;
-      bird.wingCheckAt = Math.random() * .2;
+      bird.wingCheckAt = random() * .2;
       bird.tuck = 0;
-      bird.landAt = now + (bird.rare ? 2 + Math.random() * 4 : 4 + Math.random() * 13);
+      bird.landAt = now + (bird.breed === 'lookout' ? .25 : bird.rare ? 2 + random() * 4 : 4 + random() * 13);
       bird.state = 'flight';
       bird.landing = bird.perch = null;
       bird.velocity.set(-Math.sin(bird.yaw) * bird.speed, 0, -Math.cos(bird.yaw) * bird.speed);
-      if (!bird.jackpot && preferred && !node.stair && Math.random() < (bird.rare ? .65 : .29)) {
+      if (preferred && !node.stair && (bird.breed === 'lookout' || random() < (bird.rare ? .65 : .29))) {
         const perch = landCandidate(bird, node.position);
         if (perch) {
           park(bird, perch, now);
@@ -660,10 +691,14 @@ export function createFlightController(map, camera) {
       }
     },
     scare(bird, origin, now) {
-      if (!bird.alive || bird.jackpot || bird.fright > .22) {
+      if (!bird.alive || bird.fright > .22) {
         return;
       }
-      bird.fright = 1.15 + Math.random() * .55;
+      if (bird.breed === 'loafer' || bird.breed === 'sprinter') {
+        breeds.startle(bird, origin, now);
+        return;
+      }
+      bird.fright = 1.15 + random() * .55;
       bird.glide = 0;
       bird.landAt = now + 9;
       if (bird.state !== 'flight') {
@@ -675,7 +710,13 @@ export function createFlightController(map, camera) {
         }
       }
     },
-    update: fly,
+    update(bird, dt, now) {
+      if (bird.breed === 'loafer' || bird.breed === 'sprinter') {
+        breeds.update(bird, dt, now, camera.position, sees);
+      } else {
+        fly(bird, dt, now);
+      }
+    },
   };
   return controller;
 }

@@ -21,8 +21,8 @@ export const arsenal = Object.freeze({
 
 export const movementPace = (sprint, fleetFeet = false) => (sprint ? 4.1 : 2.75) * (fleetFeet ? 1.25 : 1);
 
-// Pigeons share a compact fixed-width pose stream so a full flock can update every snapshot.
-export const birdWords = 11;
-export const birdStates = ['flight', 'landing', 'perched', 'down'];
+// Nine pose values, state, flags (including breed), and a 16-bit flock ID.
+export const birdWords = 12;
+export const birdStates = ['flight', 'landing', 'perched', 'down', 'ground', 'running'];
 export const angleUnit = 2048;
 export const coordinatesUnit = 256;

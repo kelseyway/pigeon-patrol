@@ -1,6 +1,6 @@
 import {
   BufferGeometry, CatmullRomCurve3, Color, DynamicDrawUsage, Float32BufferAttribute, Frustum,
-  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Object3D,
+  InstancedMesh, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D,
   Sphere, SphereGeometry, SRGBColorSpace, TextureLoader, TubeGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,17 +11,21 @@ const plumage = new MeshStandardMaterial({
 });
 const neckFeathers = new MeshPhysicalMaterial({
   bumpScale: 0.0024, color: 0xe8eef3, vertexColors: true,
-  roughness: 0.42, iridescence: 0.72, iridescenceIOR: 1.43, iridescenceThicknessRange: [195, 365],
+  roughness: 0.42, iridescence: 0.37, iridescenceIOR: 1.43, iridescenceThicknessRange: [195, 365],
 });
 const skin = new MeshStandardMaterial({ vertexColors: true, roughness: 0.61 });
 const glossy = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25 });
-const gold = new MeshBasicMaterial({ vertexColors: true, color: 0xffdc70 });
 const color = new Color();
 const featherSwatches = [[0, 1], [1, 1], [0, 0], [1, 0]];
 const toeOrigin = -0.143;
 const pigeonRadius = .43;
 const rareTint = new Color('#e7c8a3');
-const jackpotTint = new Color('#ffc23d');
+const neckTints = {
+  common: new Color('#9db8bf'),
+  loafer: new Color('#fff1c8'),
+  lookout: new Color('#71ff98'),
+  sprinter: new Color('#a7adb9'),
+};
 export const fatFootDrop = .045;
 
 function roundBelly() {
@@ -31,15 +35,6 @@ function roundBelly() {
     }
     return z < -.2 || y < -.27 ? '#e1e5ea' : '#bec7d2';
   }, 0, 32);
-}
-
-function crown() {
-  return join([
-    oval([0, .032, -.008], [.035, .010, .032], '#d8a443', undefined, 12),
-    oval([0, .066, -.006], [.012, .037, .013], '#fff0a5', undefined, 12),
-    ...[-1, 1].map(side => oval([side * .023, .053, -.005], [.012, .028, .013],
-      '#fbd474', undefined, 12)),
-  ]);
 }
 
 function pigeonBounds(bird) {
@@ -219,7 +214,7 @@ function wing(outer) {
   return join(layers);
 }
 
-function foldedWing() {
+function foldedWing(striped = false) {
   const profile = [
     [-.071, .035, .006, .054, .037], [-.048, .045, -.024, .070, .035],
     [-.010, .044, -.047, .078, .030], [.031, .036, -.048, .075, .033],
@@ -250,6 +245,10 @@ function foldedWing() {
   }
   const right = coat(mesh(points, indices, uvs), (x, y, z) => {
     const axis = z + y * .39;
+    if (striped) {
+      const stripe = Math.abs(axis - .023) < .015 || Math.abs(axis - .077) < .015;
+      return stripe ? '#202433' : '#eef1ff';
+    }
     if (z > .120) {
       return '#838b98';
     }
@@ -338,20 +337,20 @@ export function createPigeonFlock(scene, count) {
   const parts = [
     [body(), plumage, 'body', true],
     [oval([0, .026, -.074], [.044, .073, .047],
-      (x, y, z) => z < -.18 && y > -.38 ? '#80b8a0' : y < .0 ? '#93749e' : '#96a7b1', 3, 26, -.21),
-    neckFeathers, 'body'],
+      (_, y) => y > -.38 ? '#fffdf4' : '#a2a6aa', 3, 26, -.21),
+    neckFeathers, 'neck', true],
     [roundBelly(), plumage, 'belly', true],
     [oval([0, .003, -.007], [.0345, .0329, .040],
       (_, y) => y > 0.30 ? '#b2bed0' : '#a1aab5', 0, 26), plumage, 'head', true],
     [face, skin, 'head'],
     [eyes, glossy, 'head'],
-    [crown(), gold, 'head', false, 'jackpot'],
     [join(tail), plumage, 'tail', true],
     [foot(), skin, 'feet'],
-    [foldedWing(), plumage, 'folded', true],
+    [foldedWing(), plumage, 'folded', true, false],
+    [foldedWing(true), plumage, 'folded', false, true],
     [mirrored(inner), plumage, 'left', true], [inner, plumage, 'right', true],
     [mirrored(outer), plumage, 'leftTip', true], [outer, plumage, 'rightTip', true],
-  ].map(([geometry, material, joint, varied, variant]) => {
+  ].map(([geometry, material, joint, varied, striped]) => {
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
     const instances = new InstancedMesh(geometry, material, count);
@@ -360,7 +359,7 @@ export function createPigeonFlock(scene, count) {
     instances.frustumCulled = false;
     instances.instanceMatrix.setUsage(DynamicDrawUsage);
     scene?.add(instances);
-    return { instances, joint, varied, variant, visible: 0 };
+    return { instances, joint, varied, striped, visible: 0 };
   });
   const clip = new Matrix4();
   const view = new Frustum();
@@ -375,6 +374,7 @@ export function createPigeonFlock(scene, count) {
       root.scale.setScalar(baseScale);
       const body = new Object3D();
       const belly = new Object3D();
+      const neck = new Object3D();
       belly.visible = false;
       const head = new Object3D();
       head.position.set(0, .087, -.105);
@@ -393,9 +393,9 @@ export function createPigeonFlock(scene, count) {
         return { shoulder, wrist, side };
       });
       const [left, right] = wings.map(wing => wing.shoulder);
-      root.add(body, belly, head, tail, feet, folded, left, right);
+      root.add(body, belly, neck, head, tail, feet, folded, left, right);
       const tint = new Color(['#edf0f5', '#faf5eb', '#dee5ec', '#b9c4d8', '#f5e4d1', '#fbfbff'][number % 6]);
-      return { root, baseScale, tint, joints: { body, belly, head, tail, feet, folded, left, right,
+      return { root, baseScale, tint, joints: { body, belly, neck, head, tail, feet, folded, left, right,
         leftTip: wings[0].wrist, rightTip: wings[1].wrist }, wings };
     },
     hit(bird, ray) {
@@ -404,8 +404,8 @@ export function createPigeonFlock(scene, count) {
       }
       bird.root.updateMatrixWorld();
       hits.length = 0;
-      for (const { instances, joint, variant } of parts) {
-        if (!bird.joints[joint].visible || (variant && !bird[variant])) {
+      for (const { instances, joint, striped } of parts) {
+        if (!bird.joints[joint].visible || (striped !== undefined && striped !== (bird.breed === 'sprinter'))) {
           continue;
         }
         target.geometry = instances.geometry;
@@ -430,12 +430,13 @@ export function createPigeonFlock(scene, count) {
         bird.root.updateMatrixWorld();
         for (const part of parts) {
           const joint = bird.joints[part.joint];
-          if (!joint.visible || (part.variant && !bird[part.variant])) {
+          if (!joint.visible || (part.striped !== undefined && part.striped !== (bird.breed === 'sprinter'))) {
             continue;
           }
           part.instances.setMatrixAt(part.visible, joint.matrixWorld);
           if (part.varied) {
-            part.instances.setColorAt(part.visible, bird.jackpot ? jackpotTint : bird.rare ? rareTint : bird.tint);
+            part.instances.setColorAt(part.visible, part.joint === 'neck'
+              ? neckTints[bird.breed] ?? neckTints.common : bird.rare ? rareTint : bird.tint);
           }
           part.visible++;
         }

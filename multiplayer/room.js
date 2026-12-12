@@ -7,7 +7,7 @@ import {
 } from '../walkthrough/grenade-motion.js';
 import { createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
 import { createPigeonFlock } from '../walkthrough/pigeon-model.js';
-import { jackpotBonus, jackpotPigeonFlag, rarePigeonFlag } from '../walkthrough/pigeon-variants.js';
+import { jackpotBonus, pigeonFlags } from '../walkthrough/pigeon-variants.js';
 import { eyeHeight, stepDoors, WalkingBody } from '../walkthrough/physics.js';
 import {
   angleUnit, arsenal, birdReward, birdStates, birdWords, buySeconds, coordinatesUnit,
@@ -32,7 +32,9 @@ const slot = weapon => ({ weapon, ammo: weaponRules(weapon).capacity, reloadAt: 
 export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)) {
   const { collision, roomPhysics, doors, map, spawns } = world;
   const observer = new Object3D();
-  const flight = createFlightController(map, observer);
+  const flight = createFlightController(map, observer, {
+    onCall: (kind, bird) => queue({ type: 'birdCall', kind, point: bird.position.toArray() }),
+  });
   const birds = spawnSlots
     .map((slot, number) => {
       const rig = birdModels.bird(number);
@@ -94,10 +96,8 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
   }
 
   function resetBirds() {
-    flight.startSpawns();
-    for (const bird of birds) {
-      flight.spawn(bird, clock, bird.startZone);
-    }
+    observer.position.copy(away);
+    flight.startRound(birds, clock);
   }
 
   function spawnPlayer(player) {
@@ -220,7 +220,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     }
     bird.alive = false;
     bird.state = 'down';
-    bird.respawnAt = clock + 3.6 + Math.random() * 2;
+    bird.respawnAt = bird.breed === 'loafer' ? Infinity : clock + 3.6 + Math.random() * 2;
     player.pigeons++;
     if (bird.jackpot) {
       player.pigeonBonus += jackpotBonus;
@@ -495,8 +495,8 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         quantize(MathUtils.euclideanModulo(phase, tau), angleUnit),
         quantize(fold, angleUnit), quantize(quiet, angleUnit),
         birdStates.indexOf(bird.state),
-        Number(bird.glide > 0) | Number(bird.takeoff > 0) << 1
-          | (bird.rare ? rarePigeonFlag : 0) | (bird.jackpot ? jackpotPigeonFlag : 0),
+        pigeonFlags(bird),
+        bird.flockId << 16 >> 16,
       ];
       for (const value of values) {
         packet.writeInt16LE(value, offset);
@@ -637,10 +637,11 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
           }
         }
       }
-      observer.position.copy(away);
       for (const bird of birds) {
         if (bird.alive) {
-          let closest = 2.0 ** 2;
+          const lookout = bird.breed === 'lookout' && bird.state === 'perched';
+          const needsSight = lookout || bird.breed === 'loafer';
+          let closest = (lookout ? 3.4 : needsSight ? 2.05 : 2) ** 2;
           observer.position.copy(away);
           for (const player of players.values()) {
             if (!player.health) {
@@ -648,7 +649,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
             }
             sample.copy(player.walk.feet).y += eyeHeight;
             const squared = sample.distanceToSquared(bird.position);
-            if (squared < closest) {
+            if (squared < closest && (!needsSight || map.sees?.(sample, bird.position) !== false)) {
               observer.position.copy(sample);
               closest = squared;
             }

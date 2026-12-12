@@ -158,3 +158,34 @@ export function createPigeonCooSound() {
   });
   return (distance, pan) => play(.48 / (1 + (distance / 5) ** 2), pan);
 }
+
+export function createPigeonCallSound() {
+  const coo = createGameSound(.58, (samples, rate) => {
+    for (const [start, pitch, duration] of [[0, 232, .24], [.29, 195, .28]]) {
+      const offset = Math.round(start * rate);
+      for (let i = 0; i < duration * rate && offset + i < samples.length; i++) {
+        const t = i / rate;
+        const phase = 2 * Math.PI * (pitch - 55 * t) * t;
+        const envelope = Math.sin(Math.PI * t / duration) ** 1.5;
+        samples[offset + i] = envelope * (.74 * Math.sin(phase) + .26 * Math.sin(phase * 2));
+      }
+    }
+  });
+  const alarm = createGameSound(.27, (samples, rate) => {
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / rate;
+      const phase = 2 * Math.PI * (490 + 440 * t) * t;
+      const envelope = Math.sin(Math.PI * i / samples.length) ** 2;
+      samples[i] = envelope * (.65 + .35 * Math.sin(t * 250))
+        * (.67 * Math.sin(phase) + .33 * Math.sin(phase * 2));
+    }
+  });
+
+  return (kind, distance, muffled) => {
+    const range = kind === 'coo' ? 6.5 : 10;
+    if (distance < range) {
+      const level = (1 - distance / range) ** 2 * (muffled ? .35 : 1);
+      (kind === 'coo' ? coo : alarm)(level * (kind === 'coo' ? .36 : .48));
+    }
+  };
+}
