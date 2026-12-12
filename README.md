@@ -36,6 +36,8 @@ Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your unifo
 
 Each spawn has a 1-in-10 chance of producing a round, wobbling pigeon with triple health and a distinct hit call. Gold-crowned jackpot pigeons patrol slowly in Boardroom A, Meeting Rooms B and E, upstairs Meeting H, and Meeting Room O. A jackpot awards two bonus hunt points and one pigeon kill toward the bazooka.
 
+Your gun is the primary weapon and hits immediately. Once unlocked, the bazooka fires a visible rocket with a whirring flight sound. It travels at 22 m/s and bursts on impact or at its 43 m range limit.
+
 To describe a specific spot, press **Tab**, select **Copy diagnostics**, and paste the snapshot into your prompt. It includes your floor and room, world-space feet and camera positions, yaw and pitch in degrees, and a facing vector.
 
 Use `npm start -- --local` to restrict the server to this computer. Run `npm test` to check the multiplayer room logic.
