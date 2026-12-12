@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
+import { BoxGeometry, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
 import { createRoom } from './room.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import { createMatchClient } from '../walkthrough/match-client.js';
