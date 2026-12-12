@@ -6,7 +6,7 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } fr
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
-import { arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, resultsSeconds } from '../walkthrough/match-rules.js';
+import { angleUnit, arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight, WalkingBody } from '../walkthrough/physics.js';
 import { createPigeonBreeds } from '../walkthrough/pigeon-breeds.js';
 import { applyPigeonPose, createFlightController, pigeonSpawnSlots } from '../walkthrough/pigeon-flight.js';
@@ -367,7 +367,6 @@ test('seeded office rounds place three compact jackpot flocks across both floors
     const rooms = new Set();
     const ids = new Set();
     let fatLoafer = false;
-
     let exercised = false;
     const preserved = new Set();
     for (let round = 0; round < 24; round++) {
@@ -627,6 +626,13 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
     assert.equal(waitingLoafers.length, 18);
     assert.equal(new Set(waitingLoafers.map(bird => bird.flockId)).size, 3);
     const [target] = waitingLoafers;
+    const poseWord = (bird, offset) => amber.packets.at(-1).readInt16LE(2 + (bird.index * birdWords + offset) * 2);
+    const initialPhases = waitingLoafers.map(bird => poseWord(bird, 6));
+    step(.1);
+    assert.equal(poses().length, nodes.length);
+    assert.deepEqual(poses().filter(bird => bird.breed === 'loafer'), waitingLoafers);
+    assert(waitingLoafers.every((bird, index) => poseWord(bird, 6) !== initialPhases[index]
+      && poseWord(bird, 7) === angleUnit));
     assert.equal(target.flags & (rarePigeonFlag | jackpotPigeonFlag), rarePigeonFlag | jackpotPigeonFlag);
     for (let hit = 1; hit <= 3; hit++) {
       shoot(target);

@@ -308,8 +308,9 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
         poses[offset + 2] / coordinatesUnit);
       const phase = poses[offset + 6] / angleUnit;
       const flags = poses[offset + 10];
+      const previousFlock = bird.flockId;
       receivePigeonVariant(bird, flags, poses[offset + 11]);
-      if (!bird.state || bird.state === 'down' || bird.position.distanceToSquared(bird.target) > 4) {
+      if (bird.flockId !== previousFlock || !bird.state || bird.state === 'down' || bird.position.distanceToSquared(bird.target) > 4) {
         bird.position.copy(bird.target);
         bird.phase = phase;
       }

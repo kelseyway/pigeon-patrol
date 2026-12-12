@@ -4,11 +4,11 @@ import { BoxGeometry, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Rayc
 import { createRoom } from './room.js';
 import { bazooka, bazookaUnlock } from '../walkthrough/bazooka-rules.js';
 import { createMatchClient } from '../walkthrough/match-client.js';
-import { arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
+import { angleUnit, arsenal, birdStates, birdWords, buySeconds, coordinatesUnit, movementPace, resultsSeconds } from '../walkthrough/match-rules.js';
 import { eyeHeight } from '../walkthrough/physics.js';
 import { createPigeonGame } from '../walkthrough/pigeon-game.js';
 import { createFlightController } from '../walkthrough/pigeon-flight.js';
-import { pigeonFlags, setPigeonVariant } from '../walkthrough/pigeon-variants.js';
+import { jackpotPigeonFlag, pigeonBreeds, pigeonFlags, setPigeonVariant } from '../walkthrough/pigeon-variants.js';
 import { createShooterUI } from '../walkthrough/shooter-ui.js';
 import { alleyPickupPosition, alleyShotgun } from '../walkthrough/weapon-rules.js';
 
@@ -565,6 +565,32 @@ test('Medlo Pigeon glints follow living visible flocks in solo and LAN', t => {
   game.reset();
   update();
   assert.equal(visible().length, 1);
+});
+
+test('the multiplayer renderer snaps a reassigned jackpot slot to its new flock pose', t => {
+  stubDocument(t);
+  const world = fixture(t, []);
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, eyeHeight, 5);
+  camera.updateMatrixWorld();
+  const scene = new Scene();
+  const game = createPigeonGame({ ...world, collider: world.collision, camera, scene, ui: createShooterUI() });
+  game.setMatch({ self: { health: 100, weapon: 'sidearm' }, buffRemaining: () => 0 });
+
+  const body = scene.getObjectByName('Pigeon body');
+  const draw = (flockId, x) => {
+    const flags = pigeonBreeds.indexOf('loafer') << 4 | jackpotPigeonFlag;
+    game.receiveBirds(Int16Array.of(x * coordinatesUnit, coordinatesUnit / 4, 0, 0, 0, 0, 0,
+      angleUnit, angleUnit, birdStates.indexOf('ground'), flags, flockId));
+    game.update(0, 0);
+    assert.equal(body.count, 1);
+    const pose = new Matrix4();
+    body.getMatrixAt(0, pose);
+    return pose.elements[12];
+  };
+
+  assert.equal(draw(1, 0), 0);
+  assert.equal(draw(2, .5), .5);
 });
 
 test('the multiplayer client predicts with only its authoritative buff time and expires between snapshots', t => {
