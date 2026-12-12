@@ -228,13 +228,13 @@ export function createMatchMenu(onConnect, onLeave, onBuy, onReturn) {
         shop.hidden = true;
       }
       const signature = JSON.stringify(next.players.map(p => [p.id, p.name, p.team, p.eliminations,
-        p.deaths, p.pigeons, p.health === 0]));
+        p.deaths, p.pigeons, p.huntScore, p.health === 0]));
       if (signature !== rosterSignature) {
         rosterSignature = signature;
         board.replaceChildren(...next.players.map(p => {
           const row = document.createElement('tr');
           for (const cell of [p.name + (p.id === self.id ? ' (you)' : ''), teams[p.team],
-            p.eliminations, p.deaths, p.pigeons]) {
+            p.eliminations, p.deaths, p.pigeons, p.huntScore ?? p.pigeons]) {
             const td = document.createElement('td');
             td.textContent = cell;
             row.append(td);
