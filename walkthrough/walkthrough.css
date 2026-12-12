@@ -111,3 +111,16 @@ kbd {
   .hud-location { inset: 12px auto auto 12px; }
   .hud-help { inset: 12px 12px auto auto; }
 }
+
+#pose-diagnostics {
+  max-width: 390px;
+  padding: 13px;
+  margin-bottom: 15px;
+  background: #1a1814ed;
+  border: 1px solid #bfa58552;
+}
+.diagnostics-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diagnostics-heading h2 { margin: 0; font-size: 16px; }
+#copy-diagnostics { padding: 6px 9px; border: 1px solid #ac967770; border-radius: 3px; background: #29241c; color: #faead2; }
+#diagnostics-text { width: 100%; margin-top: 8px; padding: 7px; color: inherit; background: #231f1c; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
+#diagnostics-status { font-size: 12px; }

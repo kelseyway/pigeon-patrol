@@ -30,9 +30,13 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name,
 | G | Throw a grenade |
 | E | Open or close a nearby door |
 | B | Buy weapons during the multiplayer buy phase |
-| Tab or Esc | Open the menu |
+| Tab or Esc | Open the menu with a copyable position and orientation snapshot |
 
-Each pigeon spawn has a 1-in-10 chance of producing a larger pigeon with triple health. Listen for its call when you land a hit.
+Look down while walking to see your uniform and boots. Footsteps follow grounded travel.
+
+Each spawn has a 1-in-10 chance of producing a round, wobbling pigeon with triple health and a distinct hit call. Gold-crowned jackpot pigeons patrol slowly in Boardroom A, Meeting Rooms B and E, upstairs Meeting H, and Meeting Room O. A jackpot awards two bonus hunt points and one pigeon kill toward the bazooka.
+
+To describe a specific spot, press **Tab**, select **Copy diagnostics**, and paste the snapshot into your prompt. It includes your floor and room, world-space feet and camera positions, yaw and pitch in degrees, and a facing vector.
 
 Use `npm start -- --local` to restrict the server to this computer. Run `npm test` to check the multiplayer room logic.
 

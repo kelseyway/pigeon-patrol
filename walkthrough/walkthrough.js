@@ -311,10 +311,42 @@ function draw(time) {
   if (capture?.end(interval, effectsScale)) renderer.setAnimationLoop(null);
 }
 
+function captureDiagnostics() {
+  updateLocation();
+  const xyz = position => position.toArray().map(value => value.toFixed(3)).join(', ');
+  const yawDegrees = THREE.MathUtils.euclideanModulo(THREE.MathUtils.radToDeg(yaw) + 180, 360) - 180;
+  const pitchDegrees = THREE.MathUtils.radToDeg(pitch);
+  const facing = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+  $('diagnostics-text').value = [
+    `Pigeon Patrol · ${match.identity ? 'Multiplayer' : 'Solo'} · ${$('floor').textContent} · ${$('location').textContent}`,
+    `Player feet XYZ (world metres, Y up): ${xyz(physics.feet)}`,
+    `Camera XYZ (world metres): ${xyz(camera.position)}`,
+    `Yaw ${yawDegrees.toFixed(2)}°, pitch ${pitchDegrees.toFixed(2)}° (yaw 0 faces −Z)`,
+    `Facing XYZ (unit vector): ${xyz(facing)}`,
+  ].join('\n');
+  $('diagnostics-status').textContent = '';
+  $('pose-diagnostics').hidden = false;
+}
+
+async function copyDiagnostics() {
+  const field = $('diagnostics-text');
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(field.value);
+    copied = true;
+  } catch {
+    field.focus();
+    field.select();
+    try { copied = document.execCommand('copy'); } catch { /* Keep the snapshot selected. */ }
+  }
+  $('diagnostics-status').textContent = copied ? 'Copied.' : 'Text selected. Press ⌘C or Ctrl+C to copy.';
+}
+
 function pause() {
   if (!playing) {
     return;
   }
+  captureDiagnostics();
   playing = false;
   gpuTimer?.reset();
   renderBudget.reset();
@@ -458,6 +490,7 @@ function connectMultiplayer() {
 
 function connectControls() {
   const canvas = renderer.domElement;
+  $('copy-diagnostics').addEventListener('click', copyDiagnostics);
   $('start').addEventListener('click', start);
   $('restart-round').addEventListener('click', restartRound);
   for (const key of ['lower', 'team', 'boardroom', 'stairs', 'upper']) {
@@ -561,13 +594,19 @@ function connectControls() {
       }
       return;
     }
+    if (event.code === 'Tab') {
+      event.preventDefault();
+      pause();
+      $('copy-diagnostics').focus();
+      return;
+    }
     if (matchMenu.shopOpen) {
       if (event.code === 'Escape') {
         matchMenu.shop(false);
       }
       return;
     }
-    if (event.code === 'Tab' || event.code === 'Escape') {
+    if (event.code === 'Escape') {
       event.preventDefault();
       pause();
     } else if (event.code === 'KeyR' && !event.repeat) {
