@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 const { values } = parseArgs({ options: {
   out: { type: 'string', default: 'visual-results/legs' },
   quality: { type: 'string', default: 'high' },
-  headless: { type: 'boolean' },
+  headless: { type: 'boolean', default: true },
 } });
 if (!['high', 'balanced'].includes(values.quality)) throw Error('Use --quality high or --quality balanced.');
 const output = resolve(values.out);
@@ -81,7 +81,8 @@ function check(name, pose, motion) {
 let browser;
 try {
   const url = await serverUrl();
-  browser = await chromium.launch({ headless: Boolean(values.headless) });
+  browser = await chromium.launch({ channel: 'chromium', headless: values.headless });
+  report.browserMode = 'headless';
   report.browser = browser.version();
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   page.on('pageerror', error => errors.push(error.message));

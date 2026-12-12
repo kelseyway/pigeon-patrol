@@ -9,7 +9,7 @@ npx --no-install playwright install chromium
 npm run visual:legs
 ```
 
-Playwright starts a local-only game server on an available port. It enters the ground-floor lift gallery in solo mode, uses the game's drag-to-look control and walks with **W**. It repeats the standing and walking captures at the spawn heading and at 30° to either side, restarting the round between headings. The game advances in fixed 60 Hz steps and holds still for each screenshot. Select **Balanced** with `--quality balanced`, or use `--headless` to run without a Chromium window on a system with WebGL 2 support.
+Playwright launches Chromium headless and starts a local-only game server on an available port. It enters the ground-floor lift gallery in solo mode, uses the game's drag-to-look control and walks with **W**. It repeats the standing and walking captures at the spawn heading and at 30° to either side, restarting the round between headings. The game advances in fixed 60 Hz steps and holds still for each screenshot. Select **Balanced** with `--quality balanced`. Both presets require WebGL 2.
 
 The runner writes the following files to `visual-results/legs/`. Use `--out` to keep captures elsewhere.
 

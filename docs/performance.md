@@ -1,8 +1,9 @@
 # Performance testing
 
-Run the real solo game on a logged-in desktop with hardware acceleration. The
-reference machine is the M5 Max. Plug it in, keep the benchmark window visible
-on the same display, and close competing GPU workloads. Record display refresh
+The runner launches pinned Chromium headless and verifies hardware acceleration
+for every capture. The reference machine is the M5 Max. Plug it in and close
+competing GPU workloads. Compare both revisions headless in the same run. Older
+reports used windowed Chromium and can have different frame pacing. Record display refresh
 and power settings when calibrating a runner. Fetch the office asset with Git LFS.
 
 ```sh

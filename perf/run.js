@@ -159,7 +159,8 @@ try {
     if (!ref) throw Error('Comparison requires --base');
     urls[label] = await serve(prepare(label, ref));
   }
-  browser = await chromium.launch({ headless: false, args: ['--no-first-run'] });
+  browser = await chromium.launch({ channel: 'chromium', headless: true, args: ['--no-first-run'] });
+  report.browserMode = 'headless';
   report.browser = browser.version();
   async function measurePair(rep, scenario, quality) {
     for (const label of rep % 2 ? labels : [...labels].reverse()) {
