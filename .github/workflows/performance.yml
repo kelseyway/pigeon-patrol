@@ -1,0 +1,47 @@
+name: Office performance
+on:
+  push:
+    branches: [main, jordi]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Instrumented baseline commit (leave empty for a standalone run)
+        required: false
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: vars.OFFICE_PERF_ENABLED == 'true'
+    runs-on: [self-hosted, macOS, ARM64, pigeon-perf]
+    timeout-minutes: 90
+    env:
+      BASE: ${{ inputs.base || github.event.before }}
+      HEAD: ${{ github.sha }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts && npx playwright install chromium
+      - name: Measure gameplay
+        run: |
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE:walkthrough/performance-capture.js" 2>/dev/null; then
+            npm run perf:compare -- --base "$BASE" --head "$HEAD" --out perf-results/ci
+          elif [[ "$EVENT" == workflow_dispatch && -n "$BASE" ]]; then
+            echo "The requested baseline lacks the performance harness."
+            exit 1
+          else
+            npm run perf -- --repetitions 3 --out perf-results/ci
+          fi
+      - if: always()
+        run: test ! -f perf-results/ci/summary.md || cat perf-results/ci/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: office-perf-${{ github.sha }}-${{ github.run_attempt }}
+          path: perf-results/ci
