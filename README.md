@@ -19,7 +19,7 @@ npm start
 
 Open http://127.0.0.1:8787/walkthrough/ in your browser if it doesn't open automatically. On macOS, you can also start the game with [Walk the office.command](<walkthrough/Walk the office.command>) after cloning and fetching the assets.
 
-Select **Enter office** for solo play. For LAN multiplayer, enter a player name, select **Create room**, and share the invite with up to seven other players on the same network. Select **Enter match** once you're in a room. Rounds begin when both teams have players.
+Select **Enter office** for solo play. For LAN multiplayer, enter a player name and select **Join room**. The default code is **PIGEON**. The first player opens the shared room and other players on the same host join it. For a separate match, select **Create private room** and share its invite or five-character code. Rooms support up to eight players. Select **Enter match** once you're in a room. Rounds begin when both teams have players.
 
 | Control | Action |
 | --- | --- |
