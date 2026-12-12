@@ -30,54 +30,16 @@ function fixture(t, birds, withWall = false) {
       object.raycast(ray, hits);
     }
   };
-  const slots = [];
-  const routes = new Map();
-  const corridors = [];
-  const hiding = [];
-  const reserves = [[-30, -30], [-24, -30], [-18, -30], [-12, -30], [-6, -30], [0, -30]];
-  function addSlot(name, x, z) {
-    const node = { position: new Vector3(x, eyeHeight, z), floor: 0, edges: [] };
-    node.zone = { name, nodes: [node], count: 1 };
-    slots.push({ startZone: node.zone });
-    return node;
-  }
-  const lookout = birds.find(([breed]) => breed === 'lookout');
-  if (lookout) {
-    // The production allocator assigns a Lookout to slot 2 in a room.
-    addSlot('Reserve corridor', ...reserves[4]);
-    addSlot('Reserve corridor', ...reserves[5]);
-    addSlot('Lookout room', lookout[1], lookout[2]);
-  }
-  for (const [, x, z] of birds.filter(([breed]) => breed === 'sprinter')) {
-    const node = addSlot('Sprinter corridor', x, z);
-    corridors.push(node.zone);
-    routes.set(node.zone, [
-      { position: node.position.clone().add(new Vector3(-.66, 0, 0)), edges: [] },
-      node,
-      { position: node.position.clone().add(new Vector3(.66, 0, 0)), edges: [] },
-    ]);
-  }
-  const loafers = birds.filter(([breed]) => breed === 'loafer').map(([, x, z]) => [x, z]);
-  if (loafers.length) {
-    const room = { name: 'Meeting room' };
-    const points = [...loafers, ...reserves.slice(0, 4 - loafers.length), [10, -30]];
-    const line = points.map(([x, z], i) => ({
-      position: new Vector3(x, eyeHeight, z), hide: i < 4, edges: [],
-    }));
-    for (let i = 1; i < line.length; i++) {
-      line[i - 1].edges.push(line[i]);
-      line[i].edges.push(line[i - 1]);
-    }
-    hiding.push(room);
-    routes.set(room, line);
-    for (const point of reserves.slice(0, 4)) addSlot('Reserve corridor', ...point);
-  }
+  const slots = birds.map(([breed, x, z, flockId]) => {
+    const node = { position: new Vector3(x, eyeHeight, z), floor: 0 };
+    node.zone = { name: breed, nodes: [node], count: 1 };
+    return { breed, flockId, startZone: node.zone };
+  });
   const ray = new Raycaster();
   const direction = new Vector3();
   const map = {
     zones: slots.map(slot => slot.startZone), edges: node => [node], nearest: () => [],
     sweep: () => 0, surface: () => undefined, spawnClear: () => true,
-    ground: { corridors, hiding, routes: zone => routes.get(zone) ?? [], clear: () => true, path: () => true },
     clearSegment(from, to) {
       direction.subVectors(to, from);
       ray.far = direction.length();
@@ -226,7 +188,7 @@ test('a Lookout killed by a rocket cancels a primary reload without filling its 
 
 test('Birdwatcher grants on sight or proximity, sends private spaced cues with clear paths, and resets each round', t => {
   const { amber, blue, step } = startRoom(t, [
-    ['loafer', 0, 0], ['loafer', 4, 6], ['loafer', -6, 5], ['loafer', 7, 5],
+    ['loafer', 0, 0, 'meeting'], ['loafer', 4, 6, 'meeting'], ['loafer', -6, 5, 'meeting'], ['loafer', 7, 5, 'across-wall'],
   ], true);
   const coos = peer => peer.messages.filter(message => message.type === 'birdwatcherCoo').map(event => event.point);
   assert.equal(amber.current().buffs.birdwatcher, 15);
@@ -354,7 +316,7 @@ test('solo buffs update the real HUD and weapon path and clear on reset', t => {
   const document = stubDocument(t);
   const pans = recordPans(t);
   const world = fixture(t, [
-    ['lookout', 0, 0], ['sprinter', 8, 0], ['loafer', 8, -4], ['loafer', 12, 7],
+    ['lookout', 0, 0], ['sprinter', 8, 0], ['loafer', 8, -4, 'meeting'], ['loafer', 12, 7, 'meeting'],
   ]);
   const camera = new PerspectiveCamera();
   camera.position.set(0, eyeHeight, 5);
