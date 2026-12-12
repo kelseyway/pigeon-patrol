@@ -184,8 +184,8 @@ function flashTexture() {
   return texture;
 }
 
-function shotSound() {
-  return createGameSound(0.155, (data, sampleRate) => {
+function shotSound(launcher = false) {
+  return createGameSound(launcher ? .33 : .155, (data, sampleRate) => {
     let seed = 8917;
     let tail = 0;
     for (let index = 0; index < data.length; index++) {
@@ -193,12 +193,43 @@ function shotSound() {
       const noise = seed / 2147483648;
       const t = index / sampleRate;
       tail = 0.8 * tail + noise * 0.2;
-      data[index] = (noise * Math.exp(-t * 105) * 0.53
+      data[index] = launcher ? (tail * Math.exp(-t * 14)
+        + Math.sin(t * Math.PI * 100) * Math.exp(-t * 19)) * .65 * Math.min(1, t * 420)
+        : (noise * Math.exp(-t * 105) * 0.53
         + tail * Math.exp(-t * 29) * 0.37
         + Math.sin(t * Math.PI * 132) * Math.exp(-t * 43) * 0.24)
         * Math.min(1, t * 1250);
     }
   }, 0.26);
+}
+
+function makeBazookaViewmodel() {
+  const model = new Group();
+  const casing = new MeshStandardMaterial({ color: 0x55736a, roughness: .52, metalness: .45 });
+  const trim = new MeshStandardMaterial({ color: 0xe7a650, roughness: .53, metalness: .28 });
+  const rubber = new MeshStandardMaterial({ color: 0x20292b, roughness: .85 });
+
+  function part(geometry, material, x, y, z, rotation = 0) {
+    const mesh = new Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = rotation;
+    model.add(mesh);
+  }
+
+  const tube = (material, radius, length, z) =>
+    part(new CylinderGeometry(radius, radius, length, 20), material, 0, 0, z, Math.PI / 2);
+  tube(casing, .074, .83, -.21);
+  tube(rubber, .097, .075, -.604);
+  tube(trim, .09, .034, -.54);
+  tube(trim, .086, .042, -.37);
+  tube(rubber, .091, .12, .18);
+  tube(rubber, .068, .012, -.648);
+  part(new BoxGeometry(.079, .064, .11), casing, 0, .068, -.15);
+  part(new BoxGeometry(.041, .016, .04), trim, 0, .102, -.16);
+  part(new BoxGeometry(.065, .14, .07), rubber, 0, -.11, .025, -.18);
+  part(new SphereGeometry(1, 12, 8).scale(.056, .063, .079), rubber, .036, -.11, .04);
+  part(new SphereGeometry(1, 12, 8).scale(.059, .052, .083), rubber, -.042, -.07, -.31);
+  return model;
 }
 
 function makeCompactViewmodel(weapon) {
@@ -261,6 +292,7 @@ export function createRifle() {
   rim.position.set(1.5, 0.8, -1.6);
   scene.add(key, rim);
   const playShot = shotSound();
+  const playLaunch = shotSound(true);
   let translation = 0;
   let rotation = 0;
   let flashRemaining = 0;
@@ -300,30 +332,35 @@ export function createRifle() {
         return;
       }
       model.remove(weapons[selected]);
-      weapons[weapon] ??= makeCompactViewmodel(weapon);
+      weapons[weapon] ??= weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon);
       model.add(weapons[weapon]);
       selected = weapon;
-      flash.position.z = { sidearm: -.268, compact: -.51, carbine: -.594, scatter: -.65 }[weapon];
+      flash.position.z = { sidearm: -.268, compact: -.51, carbine: -.594, scatter: -.65, bazooka: -.66 }[weapon];
       spark.position.copy(flash.position);
       reloadRemaining = 0;
+      flashRemaining = 0;
+      flash.visible = false;
     },
-    playNearby(distance) {
+    playNearby(distance, weapon) {
       if (distance < 23) {
-        playShot(Math.max(.07, .62 * (1 - distance / 23)));
+        const play = weapon === 'bazooka' ? playLaunch : playShot;
+        play(Math.max(.07, .62 * (1 - distance / 23)));
       }
     },
     shoot() {
       if (!model.visible || reloadRemaining > 0) {
         return false;
       }
-      translation = Math.min(0.092, translation + 0.048);
-      rotation = Math.min(0.14, rotation + 0.058);
+      const launcher = selected === 'bazooka';
+      translation = Math.min(0.092, translation + (launcher ? .087 : .048));
+      rotation = Math.min(0.14, rotation + (launcher ? .132 : .058));
       flashRemaining = 0.051;
       flash.visible = true;
       flash.material.opacity = 1;
       flash.material.rotation = (++pulse * 2.39996) % (Math.PI * 2);
-      flash.scale.setScalar(0.14 + 0.036 * (pulse % 3));
-      playShot();
+      flash.scale.setScalar((launcher ? .24 : .14) + 0.036 * (pulse % 3));
+      const play = launcher ? playLaunch : playShot;
+      play();
       return true;
     },
     reload() {

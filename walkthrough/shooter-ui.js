@@ -1,4 +1,5 @@
 import { grenadeRechargeSeconds, grenadeStock } from './grenade-motion.js';
+import { bazookaUnlock } from './bazooka-rules.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -63,7 +64,9 @@ export function createShooterUI() {
   const grenadeCount = element('span', 'shooter-grenade-count');
   grenadeStatus.append(element('kbd', 'shooter-key', 'G'), document.createTextNode(' Grenades '), grenadeCount);
   const rechargeStatus = element('p', 'shooter-grenade-recharge');
-  weapon.append(grenadeStatus, rechargeStatus);
+  const bazookaStatus = element('p', 'shooter-bazooka');
+  bazookaStatus.setAttribute('role', 'status');
+  weapon.append(grenadeStatus, rechargeStatus, bazookaStatus);
 
   const damage = element('div', 'shooter-damage');
   damage.setAttribute('aria-hidden', 'true');
@@ -82,11 +85,15 @@ export function createShooterUI() {
   let lastHealth;
 
   return {
-    update({ ammo, reloading, kills, alive, next, health, grenades, grenadeRecharge, online, eliminations, weaponName }) {
+    update({ ammo, reloading, kills, alive, next, health, grenades, grenadeRecharge,
+      online, eliminations, weaponName, bazookaEquipped, bazookaKills = kills }) {
       setText(count, `${alive} live pigeon${alive === 1 ? '' : 's'}`);
       setText(tally, online ? `${eliminations} eliminations · ${kills} pigeons`
         : `${kills} total kill${kills === 1 ? '' : 's'}`);
       setText(weaponLabel, weaponName || 'Ammo');
+      setText(bazookaStatus, bazookaKills < bazookaUnlock
+        ? `Bazooka unlock · ${bazookaKills} / ${bazookaUnlock} pigeons`
+        : bazookaEquipped ? 'Q · Switch to primary' : 'Q · Equip bazooka');
       setText(deathTitle, online ? 'Eliminated' : 'Caught in the blast');
       setText(deathDetail, online ? 'Back in the next round' : 'Respawning in the lobby…');
       const showTarget = Boolean(next);

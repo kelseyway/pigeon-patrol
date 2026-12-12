@@ -26,10 +26,13 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name,
 | WASD and mouse | Move and look |
 | Shift and Space | Sprint and jump |
 | Left click and R | Fire and reload |
+| Q | Swap between your primary weapon and the bazooka after 10 personal pigeon kills in the round |
 | G | Throw a grenade |
 | E | Open or close a nearby door |
 | B | Buy weapons during the multiplayer buy phase |
 | Tab or Esc | Open the menu |
+
+Each pigeon spawn has a 1-in-10 chance of producing a larger pigeon with triple health. Listen for its call when you land a hit.
 
 Use `npm start -- --local` to restrict the server to this computer. Run `npm test` to check the multiplayer room logic.
 

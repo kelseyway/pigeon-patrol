@@ -155,6 +155,7 @@
 .shooter-grenades { padding-top: 10px; font-size: 12px; }
 .shooter-grenade-count { margin-left: 5px; }
 .shooter-grenade-recharge { padding-top: 4px; color: var(--shooter-muted); font-size: 10px; }
+.shooter-bazooka { padding-top: 8px; color: var(--shooter-muted); font-size: 11px; }
 
 .shooter-damage {
   position: absolute;

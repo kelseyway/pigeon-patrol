@@ -548,6 +548,9 @@ function connectControls() {
       pause();
     } else if (event.code === 'KeyR' && !event.repeat) {
       game.reload();
+    } else if (event.code === 'KeyQ' && !event.repeat) {
+      event.preventDefault();
+      game.swapWeapon();
     } else if (event.code === 'KeyG' && !event.repeat) {
       event.preventDefault();
       updateCamera();
