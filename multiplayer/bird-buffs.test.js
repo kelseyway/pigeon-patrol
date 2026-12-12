@@ -335,7 +335,7 @@ function stubDocument(t) {
   const element = () => ({ children: [], hidden: false, classList: { toggle: noop, add: noop, remove: noop }, style: {},
     append(...children) { this.children.push(...children); }, setAttribute: noop, getContext: () => context });
   const document = { body: element(), createElement: element, createTextNode: noop,
-    createElementNS: () => ({ addEventListener: noop }) };
+    createElementNS: namespaceURI => ({ ...element(), namespaceURI, addEventListener: noop }) };
   const original = globalThis.document;
   globalThis.document = document;
   t.after(() => { globalThis.document = original; });
@@ -391,7 +391,10 @@ test('solo buffs update the real HUD and weapon path and clear on reset', t => {
   }
   const magazine = find('shooter-magazine');
   const active = () => find('shooter-buffs').children.filter(row => !row.hidden)
-    .map(row => row.children.map(child => child.textContent).join(' '));
+    .map(row => {
+      const [effect] = find('shooter-buff-label', row).children;
+      return `${effect.textContent} ${find('shooter-buff-time', row).textContent}`;
+    });
 
   camera.rotation.x = 1;
   for (let i = 0; i < 29; i++) {

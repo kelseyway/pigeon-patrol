@@ -3,6 +3,33 @@ import { bazookaUnlock } from './bazooka-rules.js';
 import { birdBuffs } from './bird-buffs.js';
 import { alleyShotgun } from './weapon-rules.js';
 
+const buffFoods = {
+  fleetFeet: {
+    food: 'Apple',
+    silhouette: 'M12 7c-2-2-8-3-9 3-1 4 2 11 5.5 11 1.5 0 2.5-1 3.5-1s2 1 3.5 1C19 21 22 14 21 10c-1-6-7-5-9-3Zm.5-1C12 2 15 1.5 18 1c-.3 3.3-2.3 5-5.5 5Z',
+  },
+  bottomlessMagazine: {
+    food: 'Sandwich',
+    silhouette: 'M2.5 11 11 3a1.5 1.5 0 0 1 2 0l8.5 8a1 1 0 0 1-.7 1.7H3.2a1 1 0 0 1-.7-1.7ZM2 14h20v2H2Zm0 3.5h20v1a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
+  },
+  birdwatcher: {
+    food: 'Doughnut',
+    silhouette: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 6.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7ZM6 7l.9-.9 1.7 1.7-.9.9Zm10.3-.3 1.8-.8.5 1.2-1.8.8ZM6.8 15l1.4 1.5-.9.9-1.4-1.5Zm10 2.3 1.6-1.2.8 1-1.7 1.2Z',
+  },
+};
+
+function buffIcon(silhouette) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'shooter-buff-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', silhouette);
+  path.setAttribute('fill-rule', 'evenodd');
+  svg.append(path);
+  return svg;
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
@@ -51,8 +78,13 @@ export function createShooterUI() {
   buffs.setAttribute('aria-label', 'Active buffs');
   const buffRows = Object.entries(birdBuffs).map(([key, { name }]) => {
     const row = element('li', 'shooter-buff');
+    row.setAttribute('data-buff', key);
+    row.hidden = true;
+    const { food, silhouette } = buffFoods[key];
+    const label = element('span', 'shooter-buff-label');
+    label.append(element('strong', '', name), element('span', 'shooter-buff-food', food));
     const time = element('span', 'shooter-buff-time');
-    row.append(element('span', '', name), time);
+    row.append(buffIcon(silhouette), label, time);
     buffs.append(row);
     return { key, row, time };
   });
