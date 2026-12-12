@@ -16,6 +16,11 @@ const viewport = { width: 1280, height: 800 };
 const failures = [];
 const errors = [];
 const report = { viewport, quality: values.quality, poses: {}, failures, errors };
+const headings = [
+  { suffix: '', dragX: 0 },
+  { suffix: '-left', dragX: -223 },
+  { suffix: '-right', dragX: 223 },
+];
 
 await mkdir(output, { recursive: true });
 const child = spawn(process.execPath, ['multiplayer/server.js', '--local', '--port', '0', '--no-open'],
@@ -40,8 +45,8 @@ function expect(condition, message) {
   if (!condition) failures.push(message);
 }
 
-function check(name, pose) {
-  const forward = name === 'forward';
+function check(name, pose, motion) {
+  const forward = motion === 'forward';
   expect(pose.playing && pose.grounded && pose.rootVisible, name + ' must render the live grounded player.');
   expect(forward ? Math.abs(pose.pitch) < .1 : Math.abs(pose.pitch + 1.47) < 1e-6,
     name + ' has an unexpected pitch.');
@@ -68,8 +73,8 @@ function check(name, pose) {
     if (left && right) expect(left.right < right.left, name + ' boot silhouettes overlap.');
     const clearances = boots.map(boot => boot.clearance);
     expect(Math.min(...clearances) < .025, name + ' has no planted boot.');
-    if (name === 'idle') expect(Math.max(...clearances) < .025, 'Idle has a raised boot.');
-    if (name === 'walk') expect(Math.max(...clearances) > .04, 'Walking pose has no visible swing foot lift.');
+    if (motion === 'idle') expect(Math.max(...clearances) < .025, name + ' has a raised boot.');
+    if (motion === 'walk') expect(Math.max(...clearances) > .04, name + ' has no visible swing foot lift.');
   }
 }
 
@@ -97,30 +102,42 @@ try {
   if (await page.locator('#quality').inputValue() !== values.quality) throw Error('Requested graphics mode is unavailable.');
   await page.locator('#start').click();
 
-  async function capture(name, frames) {
+  async function capture(motion, frames, suffix = '') {
+    const name = motion + suffix;
     const pose = await page.evaluate(frames => {
       window.officeLegsVisual.step(frames);
       return window.officeLegsVisual.inspect();
     }, frames);
     await page.screenshot({ path: join(output, name + '.png'), timeout: 60_000 });
     report.poses[name] = pose;
-    check(name, pose);
+    check(name, pose, motion);
     console.log(name + ' · ' + join(output, name + '.png'));
+    return pose;
   }
 
-  await capture('forward', 3);
-  await page.mouse.move(viewport.width / 2, 70);
-  await page.mouse.down();
-  await page.mouse.move(viewport.width / 2, 735);
-  await page.mouse.up();
-  await capture('idle', 2);
-  await page.keyboard.down('w');
-  await capture('walk', 18);
-  await page.keyboard.up('w');
+  const forward = await capture('forward', 3);
+  for (const { suffix, dragX } of headings) {
+    if (suffix) {
+      await page.keyboard.press('Tab');
+      await page.locator('#restart-round').click();
+    }
+    await page.mouse.move(viewport.width / 2, 70);
+    await page.mouse.down();
+    await page.mouse.move(viewport.width / 2 + dragX, 735);
+    await page.mouse.up();
+    const idle = await capture('idle', 2, suffix);
+    await page.keyboard.down('w');
+    const walk = await capture('walk', 18, suffix);
+    await page.keyboard.up('w');
 
-  const { idle, walk } = report.poses;
-  expect(Math.hypot(walk.feet[0] - idle.feet[0], walk.feet[2] - idle.feet[2]) > .25
-    && Math.abs(walk.walkingPhase - idle.walkingPhase) > .25, 'Walking input did not advance the real player or gait.');
+    const expectedTurn = -Math.sign(dragX) * Math.PI / 6;
+    expect(Math.abs(idle.yaw - forward.yaw - expectedTurn) < .01, 'idle' + suffix + ' has an unexpected heading.');
+    expect(Math.abs(walk.yaw - idle.yaw) < .01, 'walk' + suffix + ' changed heading while walking.');
+    const distanceAhead = (walk.feet[0] - idle.feet[0]) * -Math.sin(idle.yaw)
+      + (walk.feet[2] - idle.feet[2]) * -Math.cos(idle.yaw);
+    expect(distanceAhead > .25 && Math.abs(walk.walkingPhase - idle.walkingPhase) > .25,
+      'walk' + suffix + ' did not move the player forward and advance the gait.');
+  }
 } catch (error) {
   failures.push(error.message);
 } finally {

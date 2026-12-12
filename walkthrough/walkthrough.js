@@ -802,7 +802,7 @@ async function init() {
   if (legsVisual) {
     const { createLegsVisual } = await import('./legs-visual.js');
     window.officeLegsVisual = createLegsVisual({ draw, renderScene, renderer, camera, root: playerLegs.root, physics,
-      getPose: () => ({ pitch, yaw, walkingPhase: gait.phase, grounded: physics.grounded, playing }) });
+      getPose: () => ({ walkingPhase: gait.phase, grounded: physics.grounded, playing }) });
   } else {
     renderer.setAnimationLoop(draw);
   }

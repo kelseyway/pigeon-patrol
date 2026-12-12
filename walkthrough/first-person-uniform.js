@@ -213,7 +213,7 @@ function vampPoint(side, z, angle, offset) {
   const base = .028 + rise;
   const crimp = .002 * Math.cos(z * 425 + angle * 3) * Math.exp(-((z + .151) ** 2) / .0014);
   return [
-    side * (center + (width - .003) * Math.sin(angle)),
+    side * (center + width * .95 * Math.sin(angle)),
     base + (top - base + crimp) * Math.cos(angle) ** .72 + offset - ankleHeight,
     z,
   ];
@@ -299,6 +299,8 @@ export function createBootGeometry(side) {
       return { point: [side * x, y, z], color, uv: [u, v] };
     }, side < 0);
   }
+  // Tuck the top of the welt inside the leather so the floor can't show through the seam.
+  soleBand(.034, .035, .84, .98, welt);
   soleBand(.035, .026, .98, 1.045, welt);
   soleBand(.026, .012, 1.045, 1.055, tread);
   soleBand(.012, .009, 1.055, .91, tread);

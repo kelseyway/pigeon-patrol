@@ -72,7 +72,10 @@ export function createLegsVisual({ draw, renderScene, renderer, camera, root, ph
         renderScene();
         const fullFrame = pixels();
         const parts = Object.fromEntries(names.map(name => [name, measure(root.getObjectByName(name), fullFrame)]));
-        return { ...getPose(), cameraNear: camera.near, feet: physics.feet.toArray(), rootVisible: root.visible, parts };
+        return {
+          ...getPose(), pitch: camera.rotation.x, yaw: camera.rotation.y,
+          cameraNear: camera.near, feet: physics.feet.toArray(), rootVisible: root.visible, parts,
+        };
       } finally {
         renderScene();
       }
