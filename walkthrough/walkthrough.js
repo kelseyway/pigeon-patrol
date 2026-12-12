@@ -7,6 +7,7 @@ import { createFirstPersonLegs } from './first-person-legs.js';
 import { applyProbeProjection, createLocalFixtures, setupFixtureLights } from './fixture-lights.js';
 import { applyFloorLighting, loadFloorLighting } from './floor-lighting.js';
 import { floorVisibility } from './floor-visibility.js';
+import { createFootstepSurface } from './footstep-surface.js';
 import { createFurnitureDestruction, destructionHullId } from './furniture-destruction.js';
 import { createFootstepSound, prepareGameAudio } from './game-audio.js';
 import { createMatchClient, createMatchMenu } from './match-client.js';
@@ -36,7 +37,8 @@ const ray = new THREE.Raycaster();
 const viewCenter = new THREE.Vector2();
 const renderBudget = createRenderBudget();
 const playerLegs = createFirstPersonLegs();
-const gait = createWalkingGait(createFootstepSound());
+const playFootstep = createFootstepSound();
+const gait = createWalkingGait((foot, sprint) => playFootstep(foot, sprint, footstepSurface(physics.feet)));
 scene.add(playerLegs.root);
 
 let renderer;
@@ -52,6 +54,7 @@ let highQualitySupported;
 let sizeScale;
 let physics;
 let roomPhysics;
+let footstepSurface;
 let metadata;
 let doors = [];
 let soloDoors;
@@ -723,6 +726,7 @@ async function init() {
   roomPhysics = await createRoomPhysics(scene, model.scene, collider, paneHulls, metadata.levels[1].elevation_m,
     doors, destruction, metadata);
   physics = new WalkingBody(collider, doors, roomPhysics);
+  footstepSurface = createFootstepSurface(model.scene, metadata.levels);
 
   const lobby = model.scene.getObjectByName('SPAWN_L1_Lobby')?.getWorldPosition(new THREE.Vector3());
   const lower = lobby ?? model.scene.getObjectByName('SPAWN_L1_Corridor')?.getWorldPosition(new THREE.Vector3())

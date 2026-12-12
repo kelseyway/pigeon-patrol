@@ -52,21 +52,56 @@ export function prepareGameAudio() {
   }
 }
 
-export function createFootstepSound() {
-  const boots = [62, 70].map((frequency, foot) => createGameSound(.16, (samples, rate) => {
-    let seed = 27 + foot;
-    let low = 0;
+const bootSurfaces = {
+  hard: { pitch: 108, soleCutoff: 1850, strike: .31, decay: 41, level: 1 },
+  carpet: { pitch: 83, soleCutoff: 500, strike: .018, decay: 55, level: .76 },
+};
+const bootVariants = [
+  { pitch: .92, toeDelay: .032, weight: 1 },
+  { pitch: 1.09, toeDelay: .021, weight: .91 },
+  { pitch: 1, toeDelay: .039, weight: .95 },
+  { pitch: .86, toeDelay: .026, weight: 1.05 },
+  { pitch: 1.04, toeDelay: .034, weight: .88 },
+];
+
+function createBootSound(surface, variant, seed) {
+  return createGameSound(.15, (samples, rate) => {
+    const pitch = surface.pitch * variant.pitch;
+    const filter = 1 - Math.exp(-2 * Math.PI * surface.soleCutoff / rate);
+    let sole = 0;
     for (let i = 0; i < samples.length; i++) {
       const time = i / rate;
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       const noise = seed / 0x80000000 - 1;
-      low += (noise - low) * .12;
-      const heel = Math.sin(2 * Math.PI * (frequency - 82 * time) * time) * Math.exp(-42 * time);
-      const sole = low * Math.exp(-25 * time) + (noise - low) * .18 * Math.exp(-62 * time);
-      samples[i] = Math.min(1, time / .004) * (.56 * heel + .67 * sole);
+      sole += (noise - sole) * filter;
+
+      const heel = Math.min(1, time / .0025) * Math.exp(-surface.decay * time);
+      const toeTime = Math.max(0, time - variant.toeDelay);
+      const toe = Math.min(1, toeTime / .003) * Math.exp(-65 * toeTime);
+      const body = Math.sin(2 * Math.PI * (pitch - 125 * time) * time);
+      const strike = (noise - sole) * surface.strike * Math.exp(-95 * time);
+      samples[i] = variant.weight * ((.54 * body + .72 * sole + strike) * heel + .55 * sole * toe);
     }
+  });
+}
+
+export function createFootstepSound() {
+  const banks = new Map(Object.entries(bootSurfaces).map(([name, surface], bank) => {
+    const variants = bootVariants.map((variant, index) =>
+      createBootSound(surface, variant, bank * bootVariants.length + index + 27));
+    return [name, { variants, level: surface.level, previous: -1 }];
   }));
-  return (foot, sprint) => boots[foot](sprint ? .38 : .27);
+  return (foot, sprint, surface) => {
+    const bank = banks.get(surface) ?? banks.get('hard');
+    const { variants, level, previous } = bank;
+    const choices = previous < 0 ? variants.length : variants.length - 1;
+    let index = Math.floor(Math.random() * choices);
+    if (previous >= 0 && index >= previous) {
+      index++;
+    }
+    bank.previous = index;
+    variants[index](level * (sprint ? .52 : .36) * (foot === 0 ? 1 : .95));
+  };
 }
 
 export function createPigeonHitSound() {
