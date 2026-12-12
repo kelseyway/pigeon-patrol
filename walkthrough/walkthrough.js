@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { installGalleryRoof, isGalleryRoof } from './gallery-roof.js';
 import { collisionMesh, doorLeaves, eyeHeight, stepDoors, WalkingBody } from './physics.js';
 import { createFirstPersonLegs } from './first-person-legs.js';
 import { applyProbeProjection, createLocalFixtures, setupFixtureLights } from './fixture-lights.js';
@@ -31,7 +32,9 @@ const keys = new Set();
 const moveCodes = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown',
   'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x252321);
+const officeBackdrop = new THREE.Color(0x252321);
+const terraceBackdrop = new THREE.Color(0x82a4b2);
+scene.background = officeBackdrop;
 const camera = new THREE.PerspectiveCamera(61, 1, 0.043, 84);
 const sprintPace = movementPace(true);
 camera.rotation.order = 'YXZ';
@@ -117,6 +120,7 @@ function resize() {
 }
 
 function updateCamera() {
+  scene.background = isGalleryRoof(physics.feet) ? terraceBackdrop : officeBackdrop;
   camera.position.set(physics.feet.x, displayY + eyeHeight, physics.feet.z);
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
   camera.updateMatrixWorld(true);
@@ -209,6 +213,11 @@ function freezeStaticTransforms(object, moving) {
 
 function updateLocation() {
   const { x, y, z } = physics.feet;
+  if (isGalleryRoof(physics.feet)) {
+    $('floor').textContent = 'Upper floor';
+    $('location').textContent = 'Roof terrace';
+    return;
+  }
   const onStair = physics.grounded && y > 0.26 && y < metadata.levels[1].elevation_m - 0.12;
   const floor = y > 2.6 ? 2 : 1;
   $('floor').textContent = onStair ? 'Between floors' : floor === 1 ? 'Ground floor' : 'Upper floor';
@@ -711,6 +720,7 @@ async function init() {
   setSurfaceLighting = await loadBakedSurfaceLighting(model.scene, metadata).catch(() => null);
   setSurfaceLighting?.(highQuality);
   maskReflectiveSurfaces(materials, metadata.levels[1].elevation_m);
+  installGalleryRoof(model.scene, solid.scene, { render: true });
   scene.add(model.scene);
   doors = doorLeaves(model.scene);
   const paneHulls = new Map();

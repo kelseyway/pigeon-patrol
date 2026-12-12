@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { Group, Mesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { installGalleryRoof } from '../walkthrough/gallery-roof.js';
 import { collisionMesh, doorLeaves } from '../walkthrough/physics.js';
 import { breakableId, createRoomPhysics } from '../walkthrough/room-physics.js';
 import { createFurnitureDestruction, destructionHullId } from '../walkthrough/furniture-destruction.js';
@@ -38,6 +39,7 @@ export async function loadWorldTemplate() {
     readFile(new URL('scene-index.json', root), 'utf8'),
   ]);
   const metadata = JSON.parse(layout);
+  installGalleryRoof(model, solid);
   const excluded = new Set();
   solid.traverse((object) => {
     if (object.isMesh && (breakableId(object) || destructionHullId(object))) {

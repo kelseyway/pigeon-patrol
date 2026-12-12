@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node multiplayer/server.js",
-    "test": "node --test multiplayer/room.test.js multiplayer/bird-buffs.test.js multiplayer/default-room.test.js perf/metrics.test.js walkthrough/rocket-effects.test.js walkthrough/walking-gait.test.js",
+    "test": "node --test multiplayer/room.test.js multiplayer/bird-buffs.test.js multiplayer/default-room.test.js multiplayer/gallery-roof.test.js perf/metrics.test.js walkthrough/rocket-effects.test.js walkthrough/walking-gait.test.js",
     "perf": "node perf/run.js",
     "perf:compare": "node perf/run.js --compare",
     "visual:legs": "node visual/first-person-legs.js",
