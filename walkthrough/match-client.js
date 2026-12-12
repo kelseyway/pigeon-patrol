@@ -1,4 +1,4 @@
-import { arsenal, birdWords, teams } from './match-rules.js';
+import { arsenal, birdWords, defaultRoomCode, teams } from './match-rules.js';
 
 export function createMatchClient(handlers) {
   let socket;
@@ -137,15 +137,15 @@ export function createMatchMenu(onConnect, onLeave, onBuy, onReturn) {
 
   const storedName = localStorage.getItem('pigeon-player-name');
   get('match-name').value = storedName || '';
-  const code = new URLSearchParams(location.search).get('room') ?? '';
-  get('match-code').value = code.toUpperCase().slice(0, 5);
+  const inviteCode = new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
+  get('match-code').value = inviteCode || defaultRoomCode;
   form.addEventListener('submit', event => {
     event.preventDefault();
     const name = get('match-name').value.trim();
     const type = event.submitter?.value ?? 'join';
-    const code = get('match-code').value.trim().toUpperCase();
-    if (!name || (type === 'join' && !/^[A-Z2-9]{5}$/.test(code))) {
-      text(status, 'Enter a name and a five-character code to join.');
+    const code = get('match-code').value.trim().toUpperCase() || defaultRoomCode;
+    if (!name || (type === 'join' && code !== defaultRoomCode && !/^[A-Z2-9]{5}$/.test(code))) {
+      text(status, 'Enter a player name and use PIGEON or a five-character private room code.');
       return;
     }
     localStorage.setItem('pigeon-player-name', name);

@@ -1,4 +1,5 @@
 export const teams = ['Amber', 'Blue'];
+export const defaultRoomCode = 'PIGEON';
 export const buySeconds = 15;
 export const roundSeconds = 110;
 export const resultsSeconds = 5;

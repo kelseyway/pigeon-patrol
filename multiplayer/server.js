@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
+import { defaultRoomCode } from '../walkthrough/match-rules.js';
 
 const { values } = parseArgs({ options: {
   port: { type: 'string', default: '8787' },
@@ -84,7 +85,7 @@ server.headersTimeout = 8000;
 server.requestTimeout = 12_000;
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
 const rooms = new Map();
-let creating = 0;
+const preparingRooms = new Map();
 let template;
 const loadTemplate = () => template ??= loadWorldTemplate().catch(error => {
   template = undefined;
@@ -106,8 +107,20 @@ function roomCode() {
   let code;
   do {
     code = Array.from(randomBytes(5), n => alphabet[n & 31]).join('');
-  } while (rooms.has(code));
+  } while (rooms.has(code) || preparingRooms.has(code));
   return code;
+}
+
+async function prepareRoom(code) {
+  try {
+    const makeWorld = await loadTemplate();
+    const world = await makeWorld();
+    const room = createRoom(code, world);
+    rooms.set(code, room);
+    return room;
+  } finally {
+    preparingRooms.delete(code);
+  }
 }
 
 function lanAddress() {
@@ -174,38 +187,30 @@ sockets.on('connection', (socket, request) => {
       message(socket, 'error', 'Enter a player name of 1–20 characters.');
       return;
     }
-    if (action.type === 'create') {
-      if (rooms.size + creating >= 5) {
+    const code = action.type === 'create' ? roomCode()
+      : typeof action.code === 'string' ? action.code.trim().toUpperCase() || defaultRoomCode : defaultRoomCode;
+    joined = rooms.get(code);
+    if (!joined) {
+      if (action.type === 'join' && code !== defaultRoomCode) {
+        message(socket, 'error', 'Room not found. Check the code and host address.');
+        return;
+      }
+      if (!preparingRooms.has(code) && rooms.size + preparingRooms.size >= 5) {
         message(socket, 'error', 'All five rooms on this host are in use.');
         return;
       }
       busy = true;
-      creating++;
       message(socket, 'status', 'Preparing your room…');
       try {
-        const makeWorld = await loadTemplate();
-        const world = await makeWorld();
-        if (socket.readyState !== 1) {
-          world.roomPhysics.dispose();
-          return;
-        }
-        const code = roomCode();
-        joined = createRoom(code, world);
-        rooms.set(code, joined);
+        if (!preparingRooms.has(code)) preparingRooms.set(code, prepareRoom(code));
+        joined = await preparingRooms.get(code);
+        if (socket.readyState !== 1) return;
       } catch (error) {
         console.error('Could not prepare the match:', error);
         message(socket, 'error', 'The host could not prepare the office.');
         return;
       } finally {
-        creating--;
         busy = false;
-      }
-    } else {
-      const code = typeof action.code === 'string' ? action.code.trim().toUpperCase() : '';
-      joined = rooms.get(code);
-      if (!joined) {
-        message(socket, 'error', 'Room not found. Check the code and host address.');
-        return;
       }
     }
     player = joined.add(socket, name, makeInvite(request, joined.code));

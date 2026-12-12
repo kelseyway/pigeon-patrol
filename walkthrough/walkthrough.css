@@ -28,6 +28,16 @@ button { font: inherit; cursor: pointer; }
 }
 
 .panel { position: relative; width: min(100%, 430px); padding-block: 26px; }
+@media (min-width: 840px) {
+  .panel:has(#pose-diagnostics:not([hidden])) { width: min(100%, 860px); }
+  .lobby-panels:has(#pose-diagnostics:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 390px) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  .lobby-panels #pose-diagnostics { max-width: none; }
+}
 h1 { font-weight: 570; letter-spacing: -.063em; line-height: .95; font-size: clamp(56px, 8vw, 105px); margin: 0 0 42px; }
 p { margin-block: 0 12px; }
 #status { color: #e4dcd1; font-variant-numeric: tabular-nums; }

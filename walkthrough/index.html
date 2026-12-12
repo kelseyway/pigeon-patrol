@@ -33,33 +33,35 @@
         <div class="progress" id="progress" role="progressbar" aria-label="Scene load progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
       </div>
       <div id="menu-actions" hidden>
-        <section id="pose-diagnostics" aria-labelledby="diagnostics-heading" hidden>
-          <div class="diagnostics-heading">
-            <h2 id="diagnostics-heading">Diagnostics</h2>
-            <button id="copy-diagnostics" type="button">Copy diagnostics</button>
-          </div>
-          <textarea id="diagnostics-text" aria-label="Game diagnostics" rows="5" readonly spellcheck="false"></textarea>
-          <span id="diagnostics-status" role="status"></span>
-        </section>
-        <section class="match-card" aria-labelledby="match-lobby-title">
-          <h2 id="match-lobby-title">Multiplayer</h2>
-          <form id="match-form">
-            <label>Player name<input id="match-name" maxlength="20" autocomplete="nickname" required></label>
-            <label>Room code<input id="match-code" maxlength="5" autocomplete="off" placeholder="ABCDE"></label>
-            <button class="primary" type="submit" value="create">Create room</button>
-            <button type="submit" value="join">Join room</button>
-          </form>
-          <p id="match-status" role="status"></p>
-          <div id="match-room" hidden>
-            <div class="match-room-heading"><h2 id="match-room-code">Room</h2><span id="match-lobby-phase"></span></div>
-            <div class="match-invite-row"><input id="match-invite" readonly aria-label="Room invite link"><button id="copy-match" type="button">Copy invite</button></div>
-            <table aria-label="Match scoreboard">
-              <thead><tr><th>Player</th><th>Team</th><th>K</th><th>D</th><th>Pigeons</th><th>Hunt score</th></tr></thead>
-              <tbody id="match-roster"></tbody>
-            </table>
-            <button id="leave-match" type="button">Leave room</button>
-          </div>
-        </section>
+        <div class="lobby-panels">
+          <section class="match-card" aria-labelledby="match-lobby-title">
+            <h2 id="match-lobby-title">Multiplayer</h2>
+            <form id="match-form">
+              <label>Player name<input id="match-name" maxlength="20" autocomplete="nickname" required></label>
+              <label>Room code<input id="match-code" maxlength="6" autocomplete="off" placeholder="PIGEON"></label>
+              <button class="primary" type="submit" value="join">Join room</button>
+              <button type="submit" value="create">Create private room</button>
+            </form>
+            <p id="match-status" role="status"></p>
+            <div id="match-room" hidden>
+              <div class="match-room-heading"><h2 id="match-room-code">Room</h2><span id="match-lobby-phase"></span></div>
+              <div class="match-invite-row"><input id="match-invite" readonly aria-label="Room invite link"><button id="copy-match" type="button">Copy invite</button></div>
+              <table aria-label="Match scoreboard">
+                <thead><tr><th>Player</th><th>Team</th><th>K</th><th>D</th><th>Pigeons</th><th>Hunt score</th></tr></thead>
+                <tbody id="match-roster"></tbody>
+              </table>
+              <button id="leave-match" type="button">Leave room</button>
+            </div>
+          </section>
+          <section id="pose-diagnostics" aria-labelledby="diagnostics-heading" hidden>
+            <div class="diagnostics-heading">
+              <h2 id="diagnostics-heading">Diagnostics</h2>
+              <button id="copy-diagnostics" type="button">Copy diagnostics</button>
+            </div>
+            <textarea id="diagnostics-text" aria-label="Game diagnostics" rows="5" readonly spellcheck="false"></textarea>
+            <span id="diagnostics-status" role="status"></span>
+          </section>
+        </div>
         <button type="button" class="primary" id="start">Enter office <span aria-hidden="true">↗</span></button>
         <div id="solo-actions">
           <p class="mission">Pigeons roam both floors. Browse the office on your own in solo mode.</p>
