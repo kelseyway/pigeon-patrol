@@ -32,7 +32,7 @@ Select **Enter office** for solo play. For LAN multiplayer, enter a player name,
 | B | Buy weapons during the multiplayer buy phase |
 | Tab or Esc | Open the menu with a copyable position and orientation snapshot |
 
-Look down while walking to see your uniform and boots. Footsteps follow grounded travel.
+Walk at 2.75 m/s or hold Shift to sprint at 4.1 m/s. Look down to see your uniform and boots. Grounded steps use five sound variations each for carpet and hard flooring on both levels.
 
 Each spawn has a 1-in-10 chance of producing a round, wobbling pigeon with triple health and a distinct hit call. Gold-crowned jackpot pigeons patrol slowly in Boardroom A, Meeting Rooms B and E, upstairs Meeting H, and Meeting Room O. A jackpot awards two bonus hunt points and one pigeon kill toward the bazooka.
 
