@@ -1,53 +1,17 @@
 import { pigeonStandHeight, sprinterSightRange } from './pigeon-variants.js';
 
-const stride = .66;
-
 function choice(items, random) {
   return items[Math.floor(random() * items.length)];
 }
 
-function hasExit(line, canMove) {
-  return [line[0], line.at(-1)].some(node => node.edges.some(next => !line.includes(next) && canMove(node, next)));
-}
-
-function findHidingLine(ground, zone, count, random) {
-  const nodes = ground.routes(zone).filter(node => node.hide);
-  const available = new Set(nodes);
-  function extend(line) {
-    if (line.length === count) {
-      return hasExit(line, () => true) ? line : undefined;
-    }
-    const tail = line.at(-1);
-    for (const next of tail.edges) {
-      if (available.has(next) && !line.includes(next)) {
-        const result = extend([...line, next]);
-        if (result) {
-          return result;
-        }
-      }
-    }
-  }
-  const offset = Math.floor(random() * nodes.length);
-  const starts = [...nodes.slice(offset), ...nodes.slice(0, offset)];
-  if (random() < .65) {
-    starts.sort((a, b) => Number(b.under) - Number(a.under));
-  }
-  for (const start of starts) {
-    const line = extend([start]);
-    if (line) {
-      return { zone, line };
-    }
-  }
-}
-
-function pathsFrom(start, limit, canMove, blocked = []) {
+function pathsFrom(start, limit, canMove) {
   const paths = new Map([[start, []]]);
   for (const [node, path] of paths) {
     if (path.length >= limit) {
       continue;
     }
     for (const next of node.edges) {
-      if (!paths.has(next) && !blocked.includes(next) && canMove(node, next)) {
+      if (!paths.has(next) && canMove(node, next)) {
         paths.set(next, [...path, next]);
       }
     }
@@ -57,13 +21,30 @@ function pathsFrom(start, limit, canMove, blocked = []) {
 
 export function createPigeonBreeds(ground, random, onCall, pose) {
   let nextFlock = 0;
-  const canMove = (node, next) => ground.path(node.position, next.position);
-
-  function chooseHidingLine(places) {
-    const first = Math.floor(random() * places.length);
-    return [...places.slice(first), ...places.slice(0, first)].find(({ line }) =>
-      line.every((node, i) => ground.clear(node.position) && (i === 0 || canMove(line[i - 1], node)))
-        && hasExit(line, canMove));
+  function chooseEncounters() {
+    const floors = new Map();
+    for (const zone of ground.flockRooms) {
+      const encounters = ground.encounters(zone);
+      const candidates = new Set(encounters.flatMap(({ nodes }) => nodes));
+      const clear = new Set([...candidates].filter(node => ground.clear(node.position)));
+      const clusters = encounters.map(({ nodes }) => nodes.filter(node => clear.has(node)))
+        .filter(nodes => nodes.length >= 5);
+      if (!clusters.length) continue;
+      const rooms = floors.get(zone.floor) ?? [];
+      rooms.push({ zone, clusters });
+      floors.set(zone.floor, rooms);
+    }
+    const pools = [...floors.values()];
+    if (pools.flat().length < 3) return [];
+    const takeRoom = rooms => rooms.splice(Math.floor(random() * rooms.length), 1)[0];
+    // On the two-floor office map, reserve a room on each floor before drawing the extra floor.
+    const chosen = [];
+    const unusedFloors = [...pools];
+    while (chosen.length < 3) {
+      const rooms = unusedFloors.length ? takeRoom(unusedFloors) : choice(pools.filter(rooms => rooms.length), random);
+      chosen.push(takeRoom(rooms));
+    }
+    return chosen;
   }
 
   function assign(birds, now) {
@@ -92,7 +73,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
         .filter(node => Math.abs(node.position.z + 64.16) < .4);
       // Leave the centre of the alley open for the pickup and its approach.
       const front = spots.find(node => node.position.x > -8.3);
-      const partner = front && spots.find(node => node.position.x < -9.9 && canMove(front, node));
+      const partner = front && spots.find(node => node.position.x < -9.9 && ground.path(front.position, node.position));
       if (partner) {
         const duet = birds.filter(bird => bird.breed === 'common').slice(-2);
         duet.forEach((bird, index) => {
@@ -103,57 +84,24 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
       }
     }
 
-    const count = 3 + Math.floor(random() * 3);
-    const rooms = ground.hiding;
-    const small = [];
-    const large = [];
-    for (const zone of rooms) {
-      const place = findHidingLine(ground, zone, count, random);
-      if (place) {
-        large.push(place);
-      }
-      const pair = findHidingLine(ground, zone, 2, random);
-      if (pair) {
-        small.push(pair);
-      }
-    }
-    // Keep the existing population size and reserve its ordinary slots for the round's jackpot birds.
+    // Keep the existing population and leave the other breeds in their assigned slots.
     const slots = birds.filter(bird => bird.breed === 'common');
-    if (slots.length < count) {
-      return;
-    }
-    const selected = [];
-    if (random() < .5 || !large.length) {
-      const split = rooms.flatMap(zone => {
-        const rest = findHidingLine(ground, zone, count - 2, random);
-        return rest && small.some(place => place.zone !== zone) ? [rest] : [];
-      });
-      if (split.length) {
-        const first = chooseHidingLine(split);
-        const second = first && chooseHidingLine(small.filter(place => place.zone !== first.zone));
-        if (second) {
-          selected.push(first, second);
-        }
-      }
-    }
-    if (!selected.length) {
-      const place = chooseHidingLine(large);
-      if (place) {
-        selected.push(place);
-      }
-    }
-
+    if (slots.length < 15) return;
     let slot = Math.floor(random() * slots.length);
-    for (const { zone, line } of selected) {
+    let extra = Math.min(3, slots.length - 15);
+    for (const { zone, clusters } of chooseEncounters()) {
+      const large = clusters.filter(nodes => nodes.length >= 6);
+      const count = extra && large.length && random() < .5 ? 6 : 5;
+      extra -= count - 5;
+      const nodes = choice(count === 6 ? large : clusters, random);
       nextFlock = nextFlock % 65535 + 1;
-      const flock = { members: [], trail: line, callAt: now + 5 + random() * 7, fleeAt: now, moveAt: now };
-      for (const node of line) {
+      const flock = { callAt: now + 5 + random() * 7 };
+      for (const node of nodes.slice(0, count)) {
         const bird = slots[slot++ % slots.length];
         bird.breed = 'loafer';
         bird.flockId = nextFlock;
         bird.loaferFlock = flock;
         bird.groundSpawn = { zone, node };
-        flock.members.push(bird);
       }
     }
   }
@@ -171,7 +119,6 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     bird.position.copy(node.position);
     bird.groundNode = node;
     bird.groundPath = [];
-    bird.groundAhead = null;
     bird.observerNear = false;
     bird.groundWait = now + .7 + random() * 1.7;
     if (bird.breed === 'busker') bird.callAt = now + 2 + bird.beatOffset;
@@ -189,46 +136,9 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
       bird.yaw = Math.atan2(origin.x - bird.position.x, origin.z - bird.position.z);
       return;
     }
-    if (bird.breed === 'sprinter') {
-      if (bird.state === 'ground') {
-        bird.groundWait = now;
-      }
-      return;
+    if (bird.breed === 'sprinter' && bird.state === 'ground') {
+      bird.groundWait = now;
     }
-    const flock = bird.loaferFlock;
-    const live = flock.members.filter(member => member.alive);
-    if (now < flock.fleeAt || live.some(member => member.groundPath.length)) {
-      return;
-    }
-    flock.fleeAt = now + 3.5;
-    // Only either end of the existing line can lead. The flock follows one trail around cover.
-    const indices = live.map(member => flock.trail.indexOf(member.groundNode));
-    const trail = flock.trail.slice(Math.min(...indices), Math.max(...indices) + 1);
-    let best = -Infinity;
-    let route;
-    for (const line of [trail, [...trail].reverse()]) {
-      const leader = line.at(-1);
-      const paths = pathsFrom(leader, 7, canMove, line.slice(0, -1));
-      for (const [node, escape] of paths) {
-        const score = node.position.distanceToSquared(origin) + escape.length * .30;
-        if (escape.length && score > best) {
-          best = score;
-          route = [...line, ...escape];
-        }
-      }
-    }
-    if (!route) {
-      return;
-    }
-    flock.moveAt = now + .45;
-    const ordered = live.sort((a, b) => route.indexOf(b.groundNode) - route.indexOf(a.groundNode));
-    for (let i = 0; i < ordered.length; i++) {
-      const member = ordered[i];
-      member.groundPath = route.slice(route.indexOf(member.groundNode) + 1, route.length - i);
-      member.groundAhead = ordered[i - 1] ?? null;
-      member.state = 'frozen';
-    }
-    flock.trail = route;
   }
 
   function update(bird, dt, now, observer, sees) {
@@ -247,46 +157,35 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     }
     if (bird.breed === 'loafer') {
       const flock = bird.loaferFlock;
-      if (observer.distanceToSquared(bird.position) < 2.05 ** 2 && sees(observer, bird.position)) {
-        startle(bird, observer, now);
-      }
-      if (now >= flock.callAt && !flock.members.some(member => member.alive && member.groundPath.length)) {
+      if (now >= flock.callAt) {
         flock.callAt = now + 9 + random() * 9;
         onCall('coo', bird);
       }
-    } else {
-      const near = observer.distanceToSquared(bird.position) < sprinterSightRange ** 2 && sees(observer, bird.position);
-      const approached = near && !bird.observerNear;
-      bird.observerNear = near;
-      if (!bird.groundPath.length && (approached || now >= bird.groundWait)) {
-        const start = bird.groundNode;
-        const exits = new Set(start.edges.filter(node => ground.path(bird.position, node.position)));
-        const paths = pathsFrom(start, 6, (node, next) => node !== start || exits.has(next));
-        const runs = [...paths.values()].filter(path => path.length >= 2);
-        const bends = runs.filter(path => path.some(node => node.i !== start.i && node.j !== start.j));
-        const cover = near && bends.find(path => !sees(observer, path.at(-1).position));
-        bird.groundPath = cover || choice(bends.length ? bends : runs, random) || [];
-        bird.groundWait = now + 1;
-      }
+      pose(bird, dt);
+      return;
+    }
+    const near = observer.distanceToSquared(bird.position) < sprinterSightRange ** 2 && sees(observer, bird.position);
+    const approached = near && !bird.observerNear;
+    bird.observerNear = near;
+    if (!bird.groundPath.length && (approached || now >= bird.groundWait)) {
+      const start = bird.groundNode;
+      const exits = new Set(start.edges.filter(node => ground.path(bird.position, node.position)));
+      const paths = pathsFrom(start, 6, (node, next) => node !== start || exits.has(next));
+      const runs = [...paths.values()].filter(path => path.length >= 2);
+      const bends = runs.filter(path => path.some(node => node.i !== start.i && node.j !== start.j));
+      const cover = near && bends.find(path => !sees(observer, path.at(-1).position));
+      bird.groundPath = cover || choice(bends.length ? bends : runs, random) || [];
+      bird.groundWait = now + 1;
     }
 
     const goal = bird.groundPath[0];
     bird.velocity.set(0, 0, 0);
-    if (bird.loaferFlock && now < bird.loaferFlock.moveAt) {
-      bird.state = 'frozen';
-      pose(bird, dt);
-      return;
-    }
     bird.state = 'ground';
     if (goal && dt > 0) {
       const distance = bird.position.distanceTo(goal.position);
-      const speed = bird.breed === 'loafer' ? .84 : 3.5;
-      const fraction = distance ? Math.min(1, speed * dt / distance) : 1;
+      const fraction = distance ? Math.min(1, 3.5 * dt / distance) : 1;
       const step = bird.velocity.copy(bird.position).lerp(goal.position, fraction);
-      const ahead = bird.groundAhead;
-      if (ahead?.alive && step.distanceToSquared(ahead.position) < (stride * .79) ** 2) {
-        bird.velocity.set(0, 0, 0);
-      } else if (ground.path(bird.position, step)) {
+      if (ground.path(bird.position, step)) {
         bird.yaw = Math.atan2(bird.position.x - goal.position.x, bird.position.z - goal.position.z);
         bird.velocity.sub(bird.position);
         bird.position.add(bird.velocity);
@@ -297,10 +196,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
         }
       } else {
         bird.velocity.set(0, 0, 0);
-        const members = bird.loaferFlock?.members ?? [bird];
-        for (const member of members) {
-          member.groundPath = [];
-        }
+        bird.groundPath = [];
       }
       if (!bird.groundPath.length) {
         bird.groundWait = now + .85 + random() * 1.8;

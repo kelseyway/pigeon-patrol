@@ -27,7 +27,7 @@ export function pigeonSpawnSlots(map) {
     () => ({ startZone })));
 }
 
-export function createFlightMap(collider, metadata) {
+export function createFlightMap(collider, metadata, doors = []) {
   const upper = metadata.levels[1].elevation_m;
   const ray = new Raycaster();
   ray.firstHitOnly = true;
@@ -199,7 +199,7 @@ export function createFlightMap(collider, metadata) {
   }
   return {
     upper,
-    ground: createPigeonGround(activeZones, metadata, upper, contact, clearSegment),
+    ground: createPigeonGround(activeZones, upper, contact, clearSegment, doors),
     sees(from, to) {
       vector.subVectors(to, from);
       const distance = vector.length();

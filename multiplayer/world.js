@@ -84,7 +84,7 @@ export async function loadWorldTemplate() {
     destruction.bindCollider(collision);
     const roomPhysics = await createRoomPhysics(scene, modelCopy, collision, paneHulls,
       metadata.levels[1].elevation_m, doors, destruction, metadata, { headless: true });
-    const map = createFlightMap(collision, metadata);
+    const map = createFlightMap(collision, metadata, doors);
     return { collision, roomPhysics, doors, map, spawns };
   };
 }

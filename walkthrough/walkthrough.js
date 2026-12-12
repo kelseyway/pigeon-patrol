@@ -779,7 +779,7 @@ async function init() {
   const shooterUI = createShooterUI();
   let weaponVisual;
   game = createPigeonGame({
-    scene, camera, collider, metadata, ui: shooterUI, roomPhysics,
+    scene, camera, collider, metadata, doors, ui: shooterUI, roomPhysics,
     onRespawn: () => useDestination('lower'),
     onWeaponVisual: visualMode === 'hands' ? visual => { weaponVisual = visual; } : undefined,
   });

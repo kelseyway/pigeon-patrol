@@ -345,15 +345,16 @@ function decodeBirds(packet) {
   });
 }
 
-test('seeded office rounds place three to five Loafers in one or two reachable rooms', async () => {
+test('seeded office rounds place three compact jackpot flocks across both floors', async () => {
   const { map, roomPhysics } = await openOffice();
   try {
     const slots = pigeonSpawnSlots(map);
     const observer = new Object3D();
     observer.position.y = -40;
     const calls = [];
+    let random = seeded(232);
     const flight = createFlightController(map, observer, {
-      random: seeded(232), onCall: (kind, bird) => calls.push([kind, bird.number]),
+      random: () => random(), onCall: (kind, bird) => calls.push([kind, bird.number]),
     });
     const models = createPigeonFlock(null, slots.length);
     const birds = slots.map((slot, number) => {
@@ -362,13 +363,15 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
     });
 
     const sizes = new Set();
-    const clusterCounts = new Set();
+    const floorSplits = new Set();
     const rooms = new Set();
     const ids = new Set();
     let fatLoafer = false;
-    let underFurniture = false;
+
     let exercised = false;
-    for (let round = 0; round < 16; round++) {
+    const preserved = new Set();
+    for (let round = 0; round < 24; round++) {
+      if (round % 4 === 0) random = seeded(232 + 7919 * round);
       const now = round * 30;
       flight.startRound(birds, now);
       const loafers = birds.filter(bird => bird.breed === 'loafer');
@@ -400,85 +403,87 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
       for (const [breed, key] of [['sprinter', 'fleetFeet'], ['lookout', 'bottomlessMagazine']]) {
         assert.equal(buffs.rewardKill(birds.find(bird => bird.alive && bird.breed === breed), now), key);
       }
-      const discoverable = loafers.some(bird => map.ground.routes(bird.zone).some(node => {
-        const eye = node.position.clone().setY(bird.floorY + eyeHeight);
-        if (eye.distanceToSquared(bird.position) > 4 || !map.sees(eye, bird.position)) return false;
-        const heading = bird.position.clone().sub(eye).normalize();
-        buffs.updateBirdwatcher(birds, eye, heading, map, now);
-        return buffs.remaining('birdwatcher', now) === 15;
-      }));
-      assert(discoverable);
+      assert.equal(birds.length, slots.length);
+      assert(birds.every((bird, number) => bird.startZone === slots[number].startZone));
+      const specialists = birds.filter(bird => ['sprinter', 'lookout', 'busker'].includes(bird.breed))
+        .map(bird => bird.number);
+      if (round === 0) specialists.forEach(number => preserved.add(number));
+      assert.deepEqual(specialists, [...preserved]);
+      assert(birds.some(bird => bird.breed === 'common' && bird.alive));
       const flocks = new Map();
-      assert(loafers.length >= 3 && loafers.length <= 5);
-      sizes.add(loafers.length);
+      assert(loafers.length >= 15 && loafers.length <= 18);
       for (const bird of loafers) {
         assert(bird.alive && bird.jackpot && bird.flockId > 0);
         assert.equal(bird.state, 'ground');
         assert(bird.position.y - bird.floorY < .25);
         assert(map.ground.clear(bird.position), bird.zone.name);
-        assert(bird.groundNode.hide, bird.zone.name);
         assert.equal(bird.health, bird.rare ? 3 : 1);
         fatLoafer ||= bird.rare;
-        underFurniture ||= bird.groundNode.under;
         rooms.add(bird.zone.name);
         const members = flocks.get(bird.flockId) ?? [];
         members.push(bird);
         flocks.set(bird.flockId, members);
       }
-      assert(flocks.size === 1 || flocks.size === 2);
-      assert.equal(new Set(loafers.map(bird => bird.zone)).size, flocks.size);
-      clusterCounts.add(flocks.size);
+      assert.equal(flocks.size, 3);
+      assert.equal(new Set(loafers.map(bird => bird.zone)).size, 3);
+      const upperFlocks = [...flocks.values()].filter(([bird]) => bird.zone.floor === 1).length;
+      assert(upperFlocks === 1 || upperFlocks === 2);
+      floorSplits.add(upperFlocks);
       for (const [id, members] of flocks) {
         assert(!ids.has(id));
         ids.add(id);
-        assert.equal(new Set(members.map(bird => bird.zone)).size, 1);
+        const [{ zone }] = members;
+        assert(members.every(bird => bird.zone === zone));
+        assert(members.length === 5 || members.length === 6);
+        sizes.add(members.length);
         for (const bird of members) {
-          assert(members.every(other => other === bird || other.position.distanceTo(bird.position) >= .65));
+          for (const other of members.filter(other => other !== bird)) {
+            const distance = other.position.distanceTo(bird.position);
+            assert(distance >= .65 && distance <= 2.7);
+          }
         }
+        const entrance = map.ground.encounters(zone).find(({ entry }) =>
+          members.every(bird => map.sees(entry, bird.position)));
+        assert(entrance, 'Flock should be visible on entering ' + zone.name);
+        const watcher = createBirdBuffs();
+        const heading = members[0].position.clone().sub(entrance.entry).normalize();
+        watcher.updateBirdwatcher(members, entrance.entry, heading, map, now);
+        assert.equal(watcher.remaining('birdwatcher', now), 15);
       }
       for (const bird of birds.filter(bird => bird.breed !== 'loafer')) {
         assert(!bird.jackpot && bird.flockId === 0);
       }
-      const movingFlock = [...flocks.values()].find(members => members.length >= 3);
+      const stationaryFlock = [...flocks.values()].find(members => members.length >= 3);
       const perchedLookout = birds.find(bird => bird.breed === 'lookout' && bird.state === 'perched');
-      if (exercised || !movingFlock || !perchedLookout) {
+      if (exercised || !stationaryFlock || !perchedLookout) {
         continue;
       }
 
-      const first = movingFlock[0];
-      const start = new Map(movingFlock.map(bird => [bird, bird.position.clone()]));
-      for (const bird of movingFlock) {
+      const first = stationaryFlock[0];
+      const start = new Map(stationaryFlock.map(bird => [bird, bird.position.clone()]));
+      for (const bird of stationaryFlock) {
         flight.update(bird, 1 / 30, now + 13);
         assert.equal(bird.state, 'ground');
         assert(bird.position.equals(start.get(bird)));
       }
       assert.deepEqual(calls.map(([kind]) => kind), ['coo']);
-      flight.scare(first, first.position.clone(), now + 14);
-      const routes = movingFlock.map(bird => bird.groundPath);
-      assert(routes.every(route => route.length > 0));
-      assert.equal(movingFlock.filter(bird => bird.groundAhead === null).length, 1);
-      for (const bird of movingFlock) {
-        const phase = bird.phase;
-        flight.update(bird, 1 / 30, now + 14.2);
-        assert.equal(bird.state, 'frozen');
-        assert.equal(bird.phase, phase);
-        assert(bird.position.equals(start.get(bird)));
-      }
-      const moved = new Set();
-      for (let tick = 7; tick <= 360; tick++) {
-        for (const bird of movingFlock) {
+      observer.position.copy(first.position).y += eyeHeight - (first.position.y - first.floorY);
+      const phases = stationaryFlock.map(bird => bird.phase);
+      for (let tick = 1; tick <= 360; tick++) {
+        if (tick % 30 === 1) {
+          for (const bird of stationaryFlock) flight.scare(bird, observer.position, now + 14 + tick / 30);
+        }
+        for (const bird of stationaryFlock) {
           flight.update(bird, 1 / 30, now + 14 + tick / 30);
-          assert(bird.velocity.length() <= .841);
-          assert.equal(bird.position.y, start.get(bird).y);
+          assert.equal(bird.state, 'ground');
+          assert.equal(bird.velocity.lengthSq(), 0);
+          assert(bird.position.equals(start.get(bird)));
           assert.equal(bird.flockId, first.flockId);
-          assert(movingFlock.every(other => other === bird || other.position.distanceTo(bird.position) >= .50));
-          if (bird.position.distanceTo(start.get(bird)) > .35) {
-            moved.add(bird);
-          }
+          assert.equal(bird.fold, 1);
         }
       }
-      assert.equal(moved.size, movingFlock.length);
-      assert(movingFlock.every(bird => bird.state === 'ground'));
+      assert(stationaryFlock.every((bird, index) => bird.phase !== phases[index]));
+      observer.position.y = -40;
 
       const sprinter = birds.find(bird => bird.breed === 'sprinter');
       const runStart = sprinter.position.clone();
@@ -509,11 +514,10 @@ test('seeded office rounds place three to five Loafers in one or two reachable r
       exercised = true;
     }
     assert(exercised);
-    assert.deepEqual([...sizes].sort(), [3, 4, 5]);
-    assert.deepEqual([...clusterCounts].sort(), [1, 2]);
+    assert.deepEqual([...sizes].sort(), [5, 6]);
+    assert.deepEqual([...floorSplits].sort(), [1, 2]);
     assert(rooms.size > 3);
     assert(fatLoafer);
-    assert(underFurniture);
   } finally {
     roomPhysics.dispose();
   }
@@ -569,20 +573,17 @@ test('a fat Loafer retains the belly hit geometry and clears its breed pose when
 
 test('the room awards jackpot points once on a lethal hit and requires ten actual kills for the bazooka', (t) => {
   const random = t.mock.method(Math, 'random', () => .05);
-  const nodes = Array.from({ length: 11 }, (_, i) => {
-    const node = { position: new Vector3(i * 8, 1.5, 0), floor: 0 };
+  const nodes = Array.from({ length: 26 }, (_, i) => {
+    const node = { position: new Vector3(-112 + i * 4, 1.5, 0), floor: 0 };
     node.zone = { name: 'Test corridor', nodes: [node], count: 1 };
     return node;
   });
-  const hideNodes = Array.from({ length: 5 }, (_, index) => ({
-    position: new Vector3(100 - index * 4, 1.5, 0), hide: index < 4, edges: [],
+  const flockRooms = Array.from({ length: 3 }, (_, room) => ({
+    name: 'Test meeting room ' + room, floor: Number(room > 0),
+    nodes: Array.from({ length: 6 }, (_, index) => ({
+      position: new Vector3(4 + room * 36 + index * 6, 1.5, 0),
+    })),
   }));
-  for (let i = 1; i < hideNodes.length; i++) {
-    hideNodes[i].edges.push(hideNodes[i - 1]);
-    hideNodes[i - 1].edges.push(hideNodes[i]);
-  }
-  const hideRoom = { name: 'Test meeting room' };
-  let routesOpen = true;
   const collision = new Object3D();
   const room = createRoom('TEST3', {
     collision, doors: [],
@@ -590,11 +591,11 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
       zones: nodes.map(node => node.zone), edges: node => [node], nearest: () => [],
       sweep: () => 0, surface: () => undefined, spawnClear: () => true, clearSegment: () => true,
       sees: () => false,
-      ground: { hiding: [hideRoom], corridors: [], routes: () => hideNodes, clear: () => true,
-        path: () => routesOpen },
+      ground: { flockRooms, corridors: [], routes: zone => zone.nodes, clear: () => true,
+        encounters: zone => [{ nodes: zone.nodes }] },
     },
     roomPhysics: {
-      reset() { routesOpen = true; },
+      reset() {},
       update() {}, dispose() {}, takeNetworkState() {}, explode() {},
     },
     spawns: [new Vector3(-8, 0, 5), new Vector3(-25, 0, 5)]
@@ -623,10 +624,9 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
 
   try {
     const waitingLoafers = poses().filter(bird => bird.breed === 'loafer');
-    assert.equal(waitingLoafers.length, 3);
-    assert.equal(new Set(waitingLoafers.map(bird => bird.flockId)).size, 1);
+    assert.equal(waitingLoafers.length, 18);
+    assert.equal(new Set(waitingLoafers.map(bird => bird.flockId)).size, 3);
     const [target] = waitingLoafers;
-    routesOpen = false;
     assert.equal(target.flags & (rarePigeonFlag | jackpotPigeonFlag), rarePigeonFlag | jackpotPigeonFlag);
     for (let hit = 1; hit <= 3; hit++) {
       shoot(target);
@@ -650,15 +650,14 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
     const blue = client();
     const opponent = room.add(blue, 'Blue', '');
     step(.1);
-    routesOpen = false;
     step(buySeconds + .01);
     assert.equal(state().phase, 'live');
     const loafers = poses().filter(bird => bird.breed === 'loafer');
-    assert.equal(loafers.length, 4);
+    assert.equal(loafers.length, 15);
     assert(loafers.every(bird => bird.state === 'ground' && bird.flockId !== target.flockId
       && (bird.flags & (rarePigeonFlag | jackpotPigeonFlag)) === jackpotPigeonFlag));
     assert.deepEqual(blue.packets.at(-1), amber.packets.at(-1));
-    const [rocketTarget, ...firstTargets] = loafers;
+    const [rocketTarget, ...firstTargets] = loafers.slice(0, 4);
     const shotTargets = [...firstTargets, ...poses().filter(bird => bird.breed === 'common')];
 
     for (const bird of shotTargets.slice(0, 9)) {
@@ -742,7 +741,7 @@ test('the room awards jackpot points once on a lethal hit and requires ten actua
     assert.equal(current().bazookaUnlocked, false);
     assert.equal(current().weapon, 'sidearm');
     const nextLoafers = poses().filter(bird => bird.breed === 'loafer');
-    assert.equal(nextLoafers.length, 4);
+    assert.equal(nextLoafers.length, 15);
     assert(nextLoafers.every(bird => bird.state === 'ground' && bird.flockId !== rocketTarget.flockId));
   } finally {
     room.dispose();

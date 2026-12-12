@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { pigeonStandHeight as groundCenter } from './pigeon-variants.js';
-import { eyeHeight } from './physics.js';
+import { eyeHeight, playerRadius } from './physics.js';
 
 const spacing = .66;
 const layers = [.09, .24, .425];
@@ -10,7 +10,7 @@ const down = new Vector3(0, -1, 0);
 const compass = Array.from({ length: 8 }, (_, i) =>
   new Vector3(Math.sin(i * Math.PI / 4), 0, Math.cos(i * Math.PI / 4)));
 
-export function createPigeonGround(zones, metadata, upper, contact, clearSegment) {
+export function createPigeonGround(zones, upper, contact, clearSegment, doors) {
   const probe = new Vector3();
   const from = new Vector3();
   const to = new Vector3();
@@ -36,12 +36,9 @@ export function createPigeonGround(zones, metadata, upper, contact, clearSegment
     });
   }
 
-  function build(area, meeting) {
+  function build(area, flockRoom) {
     const [west, east, south, north] = area.bounds;
     const floor = area.floor ? upper : 0;
-    const furniture = meeting ? (metadata.destructible_furniture ?? []).map(item => item.bounds_blender_xyz_m)
-      .filter(([[x, z, y], [xx, zz, yy]]) =>
-        x < east && xx > west && z < north && zz > south && y < floor + .8 && yy > floor + .32) : [];
     const grid = new Map();
     for (let i = 0; i <= (east - west - .72) / spacing; i++) {
       for (let j = 0; j <= (north - south - .72) / spacing; j++) {
@@ -50,13 +47,11 @@ export function createPigeonGround(zones, metadata, upper, contact, clearSegment
         if (!clear(position)) {
           continue;
         }
-        const nearFurniture = furniture.some(([[x, z], [xx, zz]]) =>
-          position.x > x - .5 && position.x < xx + .5 && -position.z > z - .5 && -position.z < zz + .5);
-        const under = nearFurniture && Boolean(contact(position, up, .81, false, 'all'));
-        grid.set(i + ',' + j, { position, i, j, edges: [], nearFurniture, under });
+        grid.set(i + ',' + j, { position, i, j, edges: [] });
       }
     }
     const nodes = [...grid.values()];
+    if (flockRoom) return nodes;
     for (const node of nodes) {
       for (const [di, dj] of [[1, 0], [0, 1]]) {
         const next = grid.get((node.i + di) + ',' + (node.j + dj));
@@ -66,46 +61,69 @@ export function createPigeonGround(zones, metadata, upper, contact, clearSegment
         }
       }
     }
-    if (meeting) {
-      const standing = nodes.filter(({ position }) => {
-        probe.copy(position).y += .24;
-        return !contact(probe, up, eyeHeight - .37, false, 'all');
-      });
-      for (const node of nodes) {
-        node.hide = node.nearFurniture && node.edges.length > 0 && standing.some(({ position }) => {
-          const distance = position.distanceToSquared(node.position);
-          if (distance < .4 ** 2 || distance > 2.2 ** 2) {
-            return false;
-          }
-          probe.copy(position).y += eyeHeight - groundCenter;
-          return clearSegment(probe, node.position, false, 'all', 0);
-        });
-      }
-    }
     return nodes.filter(node => node.edges.length);
   }
 
   const caches = new Map();
   const alley = { name: 'Back alley', floor: 0, bounds: [-10.5, -7.3, 63.8, 68.8] };
-  const hiding = zones.filter(area => area.bounds && /\b(meeting|boardroom)\b/i.test(area.name)
+  const flockRooms = zones.filter(area => area.bounds && /\b(meeting|boardroom|office)\b/i.test(area.name)
     && !/passage|court/i.test(area.name));
   const corridors = zones.filter(area => area.bounds && /corridor|passage|connector/i.test(area.name));
-  const meetingAreas = new Set(hiding);
+  const flockAreas = new Set(flockRooms);
   const corridorAreas = new Set(corridors);
 
   function routes(area) {
     if (!caches.has(area)) {
-      const meeting = meetingAreas.has(area);
-      caches.set(area, area === alley || meeting || corridorAreas.has(area) ? build(area, meeting) : []);
+      const flockRoom = flockAreas.has(area);
+      caches.set(area, area === alley || flockRoom || corridorAreas.has(area) ? build(area, flockRoom) : []);
     }
     return caches.get(area);
+  }
+
+  function entrances(area) {
+    const [west, east, south, north] = area.bounds;
+    const inside = point => point.x > west && point.x < east && -point.z > south && -point.z < north;
+    const floor = area.floor ? upper : 0;
+    return doors.flatMap(door => {
+      if (door.object.userData.asset !== 'Door' || Math.abs(door.hinge.y - floor) > .1
+        || door.width < 2 * playerRadius) return [];
+      const along = new Vector3(Math.cos(door.closed), 0, -Math.sin(door.closed));
+      const center = door.hinge.clone().addScaledVector(along, door.leafDirection * door.width / 2);
+      const normal = new Vector3(-along.z, 0, along.x);
+      const first = center.clone().addScaledVector(normal, .55);
+      const second = center.clone().addScaledVector(normal, -.55);
+      if (inside(first) === inside(second)) return [];
+      const [entry, approach] = inside(first) ? [first, second] : [second, first];
+      entry.y = approach.y = floor + groundCenter;
+      if (!supported(entry) || !supported(approach)) return [];
+      entry.y = approach.y = floor + eyeHeight;
+      // Evaluate the doorway with its operable leaf open.
+      return clearSegment(approach, entry, true, 'all', playerRadius) ? [entry] : [];
+    });
+  }
+
+  const encounterCache = new Map();
+  function encounters(area) {
+    if (!encounterCache.has(area)) {
+      encounterCache.set(area, entrances(area).flatMap(entry => {
+        const visible = routes(area).filter(({ position }) =>
+          position.distanceToSquared(entry) <= 3.8 ** 2 && clearSegment(entry, position, false, 'all', 0));
+        return visible.flatMap(anchor => {
+          const cluster = visible.filter(node => node.position.distanceToSquared(anchor.position) <= 1.35 ** 2)
+            .sort((a, b) => a.position.distanceToSquared(anchor.position) - b.position.distanceToSquared(anchor.position));
+          return cluster.length >= 5 ? [{ entry, nodes: cluster }] : [];
+        });
+      }));
+    }
+    return encounterCache.get(area);
   }
 
   return {
     clear,
     path,
     corridors,
-    hiding,
+    flockRooms,
+    encounters,
     alley,
     routes,
   };
