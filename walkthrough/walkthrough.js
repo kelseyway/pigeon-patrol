@@ -14,6 +14,7 @@ import { createFurnitureDestruction, destructionHullId } from './furniture-destr
 import { createFootstepSound, prepareGameAudio } from './game-audio.js';
 import { createMatchClient, createMatchMenu } from './match-client.js';
 import { movementPace } from './match-rules.js';
+import { guest, initialHigh, loadOffice } from './office-loader.js';
 import { loadDisplayGrade, officeRendering } from './office-rendering.js';
 import { createPigeonGame } from './pigeon-game.js';
 import { applyRoomLighting, loadRoomLighting } from './room-lighting.js';
@@ -55,9 +56,7 @@ let updateVisibility;
 let updateFixtureLights;
 let updateLocalFixtures;
 let setSurfaceLighting;
-const guest = !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
-const graphics = localStorage.getItem('office-graphics');
-let highQuality = graphics ? graphics === 'high' : !guest;
+let highQuality = initialHigh;
 let highQualitySupported;
 let sizeScale;
 let physics;
@@ -103,16 +102,6 @@ async function manifest() {
     throw new Error('The scene index is missing. Keep the walkthrough inside the office folder.');
   }
   return response.json();
-}
-
-function progress(event) {
-  if (!event.lengthComputable || event.total === 0) {
-    return;
-  }
-  const percent = Math.min(100, Math.round(100 * event.loaded / event.total));
-  $('progress').setAttribute('aria-valuenow', String(percent));
-  $('progress').firstElementChild.style.width = percent + '%';
-  status.textContent = percent >= 100 ? 'Preparing geometry and textures…' : 'Loading scene · ' + percent + '%';
 }
 
 function resize() {
@@ -710,22 +699,23 @@ async function init() {
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const compact = guest && !highQuality;
-  const modelRequest = compact
-    ? loader.loadAsync('../office-browser.glb?quality=balanced', progress)
-      .catch(() => loader.loadAsync('../office-browser.glb', progress))
-    : loader.loadAsync('../office-browser.glb', progress);
   const layoutRequest = manifest();
+  const roomLightRequest = loadRoomLighting();
+  const fixtureRequest = Promise.all([layoutRequest, roomLightRequest]).then(([layout, lights]) => {
+    const gallery = lights.find(surface => surface.file === 'lift-gallery-wall');
+    return setupFixtureLights(renderer, scene, layout, gallery?.texture);
+  });
   const floorLightRequest = layoutRequest.then(loadFloorLighting).catch((error) => {
     console.warn('The baked floor lighting is unavailable.', error);
     return null;
   });
   const [model, solid, layout, floorLight, displayGrade, roomLight] = await Promise.all([
-    modelRequest.catch(() => loader.loadAsync('../office.glb', progress)),
+    loadOffice(loader, compact),
     loader.loadAsync('../office-collision.glb'),
     layoutRequest,
     floorLightRequest,
-    highQualitySupported ? loadDisplayGrade().catch(() => null) : null,
-    loadRoomLighting(),
+    highQuality ? loadDisplayGrade().catch(() => null) : null,
+    roomLightRequest,
   ]);
   metadata = layout;
   status.textContent = 'Preparing the walkthrough…';
@@ -735,8 +725,28 @@ async function init() {
     applyFloorLighting(materials, floorLight);
   }
   applyRoomLighting(materials, roomLight, metadata.levels[1].elevation_m);
-  setSurfaceLighting = await loadBakedSurfaceLighting(model.scene, metadata).catch(() => null);
-  setSurfaceLighting?.(highQuality);
+  if (highQuality) {
+    setSurfaceLighting = await loadBakedSurfaceLighting(model.scene, metadata).catch(() => null);
+  } else if (highQualitySupported) {
+    // Balanced never samples the ceiling bakes or display grade. Fetch on the first switch.
+    setSurfaceLighting = enabled => {
+      if (!enabled) {
+        return;
+      }
+      setSurfaceLighting = undefined;
+      Promise.all([
+        loadBakedSurfaceLighting(model.scene, metadata).catch(() => null),
+        loadDisplayGrade().catch(() => null),
+      ]).then(([setLighting, grade]) => {
+        rendering.setDisplayGrade(grade);
+        setSurfaceLighting = setLighting;
+        setSurfaceLighting?.(highQuality);
+        if (!playing) {
+          renderScene();
+        }
+      });
+    };
+  }
   maskReflectiveSurfaces(materials, metadata.levels[1].elevation_m);
   installGalleryRoof(model.scene, solid.scene, { render: true });
   scene.add(model.scene);
@@ -801,8 +811,7 @@ async function init() {
     stairs: { point: scenePoint(stairApproach), toward: scenePoint(steps[1]) },
   };
   setupLights();
-  const galleryTexture = roomLight.find((surface) => surface.file === 'lift-gallery-wall')?.texture;
-  updateFixtureLights = setupFixtureLights(renderer, scene, metadata, galleryTexture);
+  updateFixtureLights = await fixtureRequest;
   await updateFixtureLights.ready;
   useDestination('lower');
   const shooterUI = createShooterUI();

@@ -13,7 +13,8 @@ test('simultaneous first joins share PIGEON and private invites still join their
   const lines = createInterface({ input: host.stdout });
   const [ready] = await once(lines, 'line');
   lines.close();
-  const address = new URL('/match', ready.match(/http:\/\/\S+/)[0]);
+  const base = ready.match(/http:\/\/\S+/)[0];
+  const address = new URL('/match', base);
   address.protocol = 'ws:';
 
   function enter(request) {
@@ -30,6 +31,21 @@ test('simultaneous first joins share PIGEON and private invites still join their
       });
     });
   }
+
+  await t.test('a cached model revalidates only for the same graphics quality', async () => {
+    const full = new URL('/office-browser.glb', base);
+    const balanced = new URL('?quality=balanced', full);
+    const [original, guest] = await Promise.all([fetch(full, { method: 'HEAD' }), fetch(balanced)]);
+    const tag = guest.headers.get('etag');
+    assert.equal(guest.status, 200);
+    assert(tag && tag !== original.headers.get('etag'));
+    assert.equal((await guest.arrayBuffer()).byteLength, Number(guest.headers.get('x-model-length')));
+
+    const headers = { 'If-None-Match': tag };
+    const [cached, other] = await Promise.all([fetch(balanced, { headers }), fetch(full, { headers, method: 'HEAD' })]);
+    assert.equal(cached.status, 304);
+    assert.equal(other.status, 200);
+  });
 
   const firstJoins = await Promise.all([
     enter({ type: 'join', code: 'pigeon', name: 'A' }),

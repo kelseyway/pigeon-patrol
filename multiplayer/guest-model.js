@@ -1,7 +1,13 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { unzipSync } from '../walkthrough/vendor/three/addons/libs/fflate.module.js';
+
+const pack = await readFile(new URL('./guest-roughness.zip', import.meta.url));
+const roughness = unzipSync(pack);
+export const guestVersion = 'balanced-v2-' + createHash('sha256').update(pack).digest('hex').slice(0, 16);
 
 // The office export stores one image view per texture, followed by meshopt geometry.
-// Keep all geometry, colour and roughness. Balanced guests can skip the large normal maps.
+// Keep the geometry and colour, use compact roughness maps and skip normal maps.
 export async function guestModel(path) {
   const file = await readFile(path);
   const jsonLength = file.readUInt32LE(12);
@@ -9,6 +15,7 @@ export async function guestModel(path) {
   const binary = file.subarray(28 + jsonLength);
   const { images, textures, bufferViews } = model;
   const normalMaps = new Set(model.materials.map(material => material.normalTexture?.index));
+  const roughnessMaps = new Set(model.materials.map(material => material.pbrMetallicRoughness?.metallicRoughnessTexture?.index));
   const retained = new Map();
   const chunks = [];
   let offset = 0;
@@ -31,10 +38,17 @@ export async function guestModel(path) {
     } else {
       texture.source = index;
     }
-    const length = Math.ceil(view.byteLength / 4) * 4;
-    chunks.push(binary.subarray(view.byteOffset, view.byteOffset + length));
+    let data = binary.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+    if (roughnessMaps.has(i)) {
+      // Unrecognised or updated textures retain their original data.
+      const key = createHash('sha256').update(data).digest('hex') + '.webp';
+      data = roughness[key] ?? data;
+    }
+    const padding = Buffer.alloc((4 - data.length % 4) % 4);
+    chunks.push(data, padding);
     view.byteOffset = offset;
-    offset += length;
+    view.byteLength = data.length;
+    offset += data.length + padding.length;
   }
 
   for (const material of model.materials) {

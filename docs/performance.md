@@ -37,8 +37,23 @@ This test measures server and transport behavior on one computer. To check a
 guest's actual load time and frame pacing, open the LAN invite on a second
 computer. Record a cold load and a refresh separately in the browser's Network
 panel, then try the same route on both graphics settings. Reload after choosing
-High to include the full texture set. Large model downloads may exceed the
-browser's HTTP cache limit even when the server supplies an ETag.
+High to include the full texture set.
+
+### Office loading
+
+The browser starts loading the office while the rendering modules load. It
+keeps one model per quality in IndexedDB for that host and port and checks
+the ETag before reuse. A warm load should return HTTP 304 for the model.
+Storage limits, private browsing or switching between the LAN address and
+localhost can cause a fresh download. Use a fresh browser context for cold
+measurements. Measure until the Join room form is usable.
+
+Balanced LAN guests use 384-pixel roughness maps. Colour textures and geometry
+come directly from the original GLB. The server selects each smaller texture by
+the SHA-256 of its source and falls back to the original for unknown maps.
+After updating the office model, run `node multiplayer/pack-roughness.js` with
+libwebp's `cwebp` installed and commit the resulting `multiplayer/guest-roughness.zip`.
+Playing and hosting use the checked-in pack and require no new tools.
 
 ## Scenarios
 

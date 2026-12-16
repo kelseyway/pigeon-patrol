@@ -20,7 +20,7 @@ test('moving collision bounds update every overlapping cell and appear only once
   assert.deepEqual([...grid.nearby(4, 0, 4, 0)], [pane]);
 });
 
-test('Balanced guest model keeps the original mesh data and colour and roughness maps', async () => {
+test('Balanced guests get identical meshes and colour with smaller roughness textures', async () => {
   const path = new URL('../office-browser.glb', import.meta.url);
   const [full, lean] = await Promise.all([readFile(path), guestModel(path)]);
   assert(lean.length < full.length / 2);
@@ -49,11 +49,15 @@ test('Balanced guest model keeps the original mesh data and colour and roughness
   for (const [i, material] of guest.model.materials.entries()) {
     assert.equal(material.normalTexture, undefined);
     const original = source.model.materials[i];
-    for (const key of ['baseColorTexture', 'metallicRoughnessTexture']) {
-      const expected = original.pbrMetallicRoughness?.[key];
-      if (expected) {
-        assert.deepEqual(guest.textures[material.pbrMetallicRoughness[key].index], source.textures[expected.index]);
-      }
+    const pbr = original.pbrMetallicRoughness;
+    if (pbr?.baseColorTexture) {
+      const colour = guest.textures[material.pbrMetallicRoughness.baseColorTexture.index];
+      assert.deepEqual(colour, source.textures[pbr.baseColorTexture.index]);
+    }
+    if (pbr?.metallicRoughnessTexture) {
+      const map = guest.textures[material.pbrMetallicRoughness.metallicRoughnessTexture.index];
+      assert.equal(map.toString('ascii', 8, 12), 'WEBP');
+      assert(map.length < source.textures[pbr.metallicRoughnessTexture.index].length);
     }
   }
 });
