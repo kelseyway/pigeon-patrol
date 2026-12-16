@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createGzip, gzip } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { guestModel } from './guest-model.js';
+import { guestModel, guestVersion } from './guest-model.js';
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
 import { defaultRoomCode } from '../walkthrough/match-rules.js';
@@ -78,7 +78,7 @@ const server = createServer(async (request, response) => {
     const compact = relative === 'office-browser.glb' && url.searchParams.get('quality') === 'balanced';
     const compress = (compressible.has(extension) || compact || relative === 'office-collision.glb')
       && request.headers['accept-encoding']?.split(',').some(value => value.trim() === 'gzip');
-    const etag = `W/"${info.size}-${info.mtimeMs}-${compact ? 'balanced-v1' : 'full'}"`;
+    const etag = `W/"${info.size}-${info.mtimeMs}-${compact ? guestVersion : 'full'}"`;
     response.setHeader('ETag', etag);
     response.setHeader('Cache-Control', 'no-cache');
     response.setHeader('Vary', 'Accept-Encoding');
@@ -94,7 +94,10 @@ const server = createServer(async (request, response) => {
     if (compact) {
       // All guests share one build. Invalidate it when the source model changes.
       if (compress && guestAsset?.etag !== etag) {
-        const data = guestModel(target).then(model => gzipAsync(model, { level: 1 })).catch(error => {
+        const data = guestModel(target).then(async model => ({
+          length: model.length,
+          body: await gzipAsync(model, { level: 1 }),
+        })).catch(error => {
           if (guestAsset?.etag === etag) {
             guestAsset = undefined;
           }
@@ -102,7 +105,9 @@ const server = createServer(async (request, response) => {
         });
         guestAsset = { etag, data };
       }
-      const data = compress ? await guestAsset.data : await guestModel(target);
+      const cached = compress ? await guestAsset.data : null;
+      const data = cached?.body ?? await guestModel(target);
+      response.setHeader('X-Model-Length', cached?.length ?? data.length);
       response.setHeader('Content-Length', data.length);
       response.end(request.method === 'HEAD' ? undefined : data);
       return;
