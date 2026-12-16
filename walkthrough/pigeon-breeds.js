@@ -59,7 +59,9 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
       if (assigned.has(bird.startZone)) {
         continue;
       }
-      if (sprinterZones.has(bird.startZone)) {
+      if (ground?.bathroom && bird.startZone === ground.bathroom && ground.routes(ground.bathroom).length) {
+        bird.breed = 'toilet';
+      } else if (sprinterZones.has(bird.startZone)) {
         bird.breed = 'sprinter';
       } else if (bird.number % 5 === 2 && !/stair|corridor|passage/i.test(bird.startZone.name)) {
         bird.breed = 'lookout';
@@ -110,8 +112,11 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
   function spawn(bird, now) {
     const fixed = bird.breed === 'loafer' || bird.breed === 'busker';
     const zone = fixed ? bird.groundSpawn.zone : bird.startZone;
-    const node = fixed ? bird.groundSpawn.node : choice(
-      ground.routes(zone).filter(node => ground.clear(node.position)), random);
+    const lanes = fixed ? [] : ground.routes(zone).filter(node => ground.clear(node.position));
+    // The two open cubicles opposite the downstairs entrance lead into the aisle.
+    const stalls = bird.breed === 'toilet' ? lanes.filter(({ position: p }) =>
+      p.x > -21 && p.x < -19 && Math.abs(p.z + 22.88) < .1) : [];
+    const node = fixed ? bird.groundSpawn.node : choice(stalls.length ? stalls : lanes, random);
     if (!node || (bird.breed === 'busker' && !ground.clear(node.position))) {
       return false;
     }
@@ -125,7 +130,7 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     if (bird.breed === 'busker') bird.callAt = now + 2 + bird.beatOffset;
     bird.state = 'ground';
     bird.velocity.set(0, 0, 0);
-    bird.yaw = random() * 2 * Math.PI;
+    bird.yaw = bird.breed === 'toilet' ? Math.PI : random() * 2 * Math.PI;
     bird.fold = bird.quiet = 1;
     pose(bird, 0);
     return true;
@@ -184,7 +189,8 @@ export function createPigeonBreeds(ground, random, onCall, pose) {
     bird.state = 'ground';
     if (goal && dt > 0) {
       const distance = bird.position.distanceTo(goal.position);
-      const fraction = distance ? Math.min(1, 3.5 * dt / distance) : 1;
+      const speed = bird.breed === 'toilet' ? .78 : 3.5;
+      const fraction = distance ? Math.min(1, speed * dt / distance) : 1;
       const step = bird.velocity.copy(bird.position).lerp(goal.position, fraction);
       if (ground.path(bird.position, step)) {
         bird.yaw = Math.atan2(bird.position.x - goal.position.x, bird.position.z - goal.position.z);

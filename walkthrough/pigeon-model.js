@@ -4,6 +4,7 @@ import {
   Sphere, SphereGeometry, SRGBColorSpace, TextureLoader, TubeGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createToiletPaper } from './toilet-paper.js';
 
 let plumageMap;
 const plumage = new MeshStandardMaterial({
@@ -26,6 +27,7 @@ const neckTints = {
   lookout: new Color('#71ff98'),
   sprinter: new Color('#a7adb9'),
   busker: new Color('#ff906d'),
+  toilet: new Color('#8fe4ed'),
 };
 export const fatFootDrop = .045;
 
@@ -367,6 +369,7 @@ export function createPigeonFlock(scene, count) {
   const sphere = new Sphere();
   const target = new Mesh();
   const hits = [];
+  const drawPaper = scene && createToiletPaper(scene);
 
   return {
     bird(number, baseScale = .93 + (number % 11) * .012) {
@@ -417,6 +420,7 @@ export function createPigeonFlock(scene, count) {
       return hits.reduce((nearest, hit) => Math.min(nearest, hit.distance), Infinity);
     },
     draw(birds, camera) {
+      let resident;
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       view.setFromProjectionMatrix(clip);
       for (const part of parts) {
@@ -425,6 +429,11 @@ export function createPigeonFlock(scene, count) {
       for (const bird of birds) {
         sphere.center.copy(bird.position);
         sphere.radius = pigeonBounds(bird);
+        if (bird.breed === 'toilet' && bird.root.visible && (bird.state === 'ground' || bird.state === 'running')
+          && camera.position.distanceToSquared(bird.position) < 16 ** 2) {
+          sphere.radius = 1.7;
+          if (view.intersectsSphere(sphere)) resident = bird;
+        }
         if (!bird.root.visible || !view.intersectsSphere(sphere)) {
           continue;
         }
@@ -442,6 +451,7 @@ export function createPigeonFlock(scene, count) {
           part.visible++;
         }
       }
+      drawPaper?.(resident);
       for (const { instances, visible } of parts) {
         instances.count = visible;
         instances.instanceMatrix.needsUpdate = true;

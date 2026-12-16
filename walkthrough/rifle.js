@@ -7,18 +7,65 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAlleyShotgunAudio, createAlleyShotgunModel } from './alley-shotgun.js';
 import { addFirstPersonHands } from './first-person-hands.js';
+import { brushed, easedBox } from './first-person-finishes.js';
 import { createGameSound } from './game-audio.js';
 import { alleyShotgun } from './weapon-rules.js';
+
+// Bake static parts within each moving group, before attaching the gloves.
+// Clone the finishes so the shared world pickup and avatars stay lightweight.
+function finishModel(root) {
+  const finishes = new Map();
+  function batch(group) {
+    const batches = new Map();
+    for (const child of [...group.children]) {
+      if (child.isGroup) {
+        batch(child);
+        continue;
+      }
+      const { material, geometry } = child;
+      if (!material.isMeshStandardMaterial) continue;
+      if (!finishes.has(material)) {
+        const surface = material.clone();
+        surface.map = brushed;
+        surface.roughnessMap = brushed;
+        surface.roughness = Math.min(1, surface.roughness + .1);
+        surface.emissiveIntensity = 0;
+        finishes.set(material, surface);
+      }
+      let vertices = geometry;
+      if (geometry instanceof BoxGeometry) {
+        const { width, height, depth } = geometry.parameters;
+        vertices = easedBox(width, height, depth);
+      }
+      if (vertices.index) vertices = vertices.toNonIndexed();
+      child.updateMatrix();
+      vertices.applyMatrix4(child.matrix);
+      if (!batches.has(material)) batches.set(material, []);
+      batches.get(material).push(vertices);
+      group.remove(child);
+    }
+    for (const [material, parts] of batches) {
+      group.add(new Mesh(parts.length === 1 ? parts[0] : mergeGeometries(parts), finishes.get(material)));
+    }
+  }
+  batch(root);
+  return root;
+}
 
 function makeViewmodel() {
   const mesh = new Group();
   const batches = new Map();
-  const matte = new MeshStandardMaterial({ color: 0x1f262c, roughness: 0.48, metalness: 0.44 });
-  const gunmetal = new MeshStandardMaterial({ color: 0x3b4448, roughness: 0.39, metalness: 0.64 });
-  const polymer = new MeshStandardMaterial({ color: 0x24292a, roughness: 0.73, metalness: 0.10 });
+  const matte = new MeshStandardMaterial({ color: 0x424950, roughness: 0.48, metalness: 0.34 });
+  const gunmetal = new MeshStandardMaterial({ color: 0x65717a, roughness: 0.39, metalness: 0.54 });
+  const polymer = new MeshStandardMaterial({ color: 0x363a39, roughness: 0.73, metalness: 0.10 });
   const recess = new MeshStandardMaterial({ color: 0x0b0e11, roughness: 0.88, metalness: 0.07 });
   const edges = new MeshStandardMaterial({ color: 0x657177, roughness: 0.42, metalness: 0.59 });
-  const glass = new MeshStandardMaterial({ color: 0x42696a, roughness: 0.19, metalness: 0.58 });
+  const glass = new MeshStandardMaterial({ color: 0x6db1b7, roughness: .19, metalness: .26,
+    transparent: true, opacity: .32, depthWrite: false });
+  for (const surface of [matte, gunmetal, polymer, edges]) {
+    surface.map = brushed;
+    surface.roughnessMap = brushed;
+  }
 
   function piece(geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) {
     let vertices = geometry;
@@ -34,7 +81,7 @@ function makeViewmodel() {
   }
 
   function block(material, x, y, z, width, height, length, rz = 0) {
-    piece(new BoxGeometry(width, height, length), material, x, y, z, 0, 0, rz);
+    piece(easedBox(width, height, length), material, x, y, z, 0, 0, rz);
   }
 
   function shell(material, outline, width, x = 0, y = 0, z = 0, bevel = 0.0025) {
@@ -48,6 +95,11 @@ function makeViewmodel() {
       depth: width, bevelEnabled: true, bevelSegments: 1, steps: 1,
       bevelThickness: bevel, bevelSize: bevel, curveSegments: 1,
     });
+    const { uv, position, normal } = body.attributes;
+    for (let i = 0; i < position.count; i++) {
+      uv.setXY(i, (Math.abs(normal.getX(i)) > .7 ? position.getZ(i) : position.getX(i)) * 7,
+        (Math.abs(normal.getY(i)) > .7 ? position.getZ(i) : position.getY(i)) * 7);
+    }
     piece(body, material, x - width / 2, y, z, 0, Math.PI / 2);
   }
 
@@ -265,10 +317,10 @@ export function createRifle() {
   flash.visible = false;
   model.add(flash, spark);
   scene.add(model, new HemisphereLight(0xf7eee1, 0x7c7770, 1.8));
-  const key = new DirectionalLight(0xffe6cf, 2.3);
-  key.position.set(-0.8, 1.8, 0.3);
+  const key = new DirectionalLight(0xfff3df, 2.6);
+  key.position.set(-1.6, 1.8, 0.8);
   const rim = new DirectionalLight(0xb9d6ff, 1.0);
-  rim.position.set(1.5, 0.8, -1.6);
+  rim.position.set(-1.5, 0.8, -1.6);
   scene.add(key, rim);
   const playShot = shotSound();
   const playLaunch = shotSound(true);
@@ -359,10 +411,10 @@ export function createRifle() {
       if (!weapons[weapon]) {
         if (weapon === 'alleyShotgun') {
           alleyModel = createAlleyShotgunModel(true);
-          weapons[weapon] = alleyModel.root;
+          weapons[weapon] = finishModel(alleyModel.root);
           poseAlleySupport = addFirstPersonHands(weapon, alleyModel.root, alleyModel.pump);
         } else {
-          weapons[weapon] = weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon);
+          weapons[weapon] = finishModel(weapon === 'bazooka' ? makeBazookaViewmodel() : makeCompactViewmodel(weapon));
           addFirstPersonHands(weapon, weapons[weapon]);
         }
       }

@@ -22,6 +22,25 @@ function glowTexture() {
   return texture;
 }
 
+let haloTexture;
+export function createPickupHalo(color, depthOffset = .24) {
+  const material = new SpriteMaterial({
+    map: haloTexture ??= glowTexture(), color, opacity: .7, blending: AdditiveBlending,
+    depthTest: true, depthWrite: false, toneMapped: false,
+  });
+  material.onBeforeCompile = shader => {
+    // Keep the billboard behind the model at every viewing angle.
+    shader.uniforms.haloDepth = { value: depthOffset };
+    shader.vertexShader = 'uniform float haloDepth;\n' + shader.vertexShader.replace(
+      'gl_Position = projectionMatrix * mvPosition;',
+      'mvPosition.z -= haloDepth;\ngl_Position = projectionMatrix * mvPosition;',
+    );
+  };
+  const halo = new Sprite(material);
+  halo.scale.set(.92, .92, 1);
+  return halo;
+}
+
 function foodMaterial(color, roughness = .55) {
   return new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .28, roughness });
 }
@@ -112,26 +131,13 @@ export function createFoodPickupVisuals(scene) {
   root.name = 'Food pickups';
   scene.add(root);
 
-  const texture = glowTexture();
   const foods = new Map([
     ['fleetFeet', { model: apple(), glow: 0x9dff30 }],
     ['bottomlessMagazine', { model: sandwich(), glow: 0xffa23e }],
     ['birdwatcher', { model: doughnut(), glow: 0xbc76ff }],
   ]);
   for (const food of foods.values()) {
-    const material = new SpriteMaterial({
-      map: texture, color: food.glow, opacity: .7, blending: AdditiveBlending,
-      depthTest: true, depthWrite: false, toneMapped: false,
-    });
-    material.onBeforeCompile = shader => {
-      // Keep the billboard behind the model at every viewing angle.
-      shader.vertexShader = shader.vertexShader.replace(
-        'gl_Position = projectionMatrix * mvPosition;',
-        'mvPosition.z -= 0.24;\ngl_Position = projectionMatrix * mvPosition;',
-      );
-    };
-    food.halo = new Sprite(material);
-    food.halo.scale.set(.92, .92, 1);
+    food.halo = createPickupHalo(food.glow);
   }
 
   const active = new Map();

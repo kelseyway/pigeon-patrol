@@ -1,38 +1,14 @@
 import {
-  Bone, BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter,
-  MathUtils, Mesh, MeshStandardMaterial, RepeatWrapping, RGBAFormat, Skeleton, SkinnedMesh, Uint16BufferAttribute,
+  Bone, BufferGeometry, Color, Float32BufferAttribute,
+  MathUtils, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh, Uint16BufferAttribute,
   Vector3,
 } from 'three';
+import { fabric, leather } from './first-person-finishes.js';
 
 export const thighLength = .446;
 export const shinLength = .454;
 export const ankleHeight = .113;
 
-function grainMap() {
-  const size = 64;
-  const pixels = new Uint8Array(size * size * 4);
-  let seed = 8421;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const weave = ((x + 2 * y) % 4 - 1.5) * 12;
-      const flecks = Math.cos(x * Math.PI / 8) * Math.cos((x + y) * Math.PI / 8) * 14;
-      const grain = 177 + ((seed >>> 27) - 16) * 2 + weave + flecks;
-      pixels.set([grain, grain, grain, 255], (y * size + x) * 4);
-    }
-  }
-  const texture = new DataTexture(pixels, size, size, RGBAFormat);
-  texture.wrapS = texture.wrapT = RepeatWrapping;
-  texture.magFilter = LinearFilter;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-const grain = grainMap();
-const fabric = new MeshStandardMaterial({ vertexColors: true, roughness: .94, map: grain, bumpMap: grain, bumpScale: .0027 });
-const leather = new MeshStandardMaterial({ vertexColors: true, roughness: .58, bumpMap: grain, bumpScale: .002 });
 const rubber = new MeshStandardMaterial({ vertexColors: true, roughness: .96 });
 
 class Surface {
@@ -91,10 +67,17 @@ const trouserProfile = [
   [.755, .059, .060, .013], [.789, .063, .064, .011], [.805, .055, .057, .012],
 ];
 
+function thighCrease(side, down, angle) {
+  const tension = down - .066 * Math.sin(angle + side * .24);
+  return Math.exp(-((down - .19) ** 2) / .024)
+    * (Math.sin(tension * 73 + side) + .46 * Math.sin(tension * 112 + angle * 3));
+}
+
 function fabricPoint(side, down, angle, offset = 0) {
   const [width, depth, center] = profile(trouserProfile, down);
   const folds = MathUtils.smoothstep(down, -.205, -.12) * (Math.sin(angle * 4 + down * 27 + side) * .004
     + Math.cos(angle * 7 - down * 41) * .002
+    + thighCrease(side, down, angle) * .006
     + Math.cos(angle * 2 - down * 108) * .007 * Math.exp(-((down - .434) ** 2) / .009)
     + Math.sin(angle * 3 + down * 141) * .006 * Math.exp(-((down - .774) ** 2) / .003));
   return [side * Math.sin(angle) * (width + folds + offset), -down,
@@ -115,9 +98,10 @@ function trouserSurface(side) {
       const [left, right] = angles(v);
       const angle = MathUtils.lerp(left, right, u);
       const point = fabricPoint(side, down, angle, elevation(v, u));
-      const shade = 1 + .10 * Math.sin(angle * 6 + down * 29) + .05 * Math.cos(angle * 13 - down * 42)
+      const shade = .91 + .23 * thighCrease(side, down, angle)
+        + .10 * Math.sin(angle * 6 + down * 29) + .05 * Math.cos(angle * 13 - down * 42)
         - .13 * Math.cos(angle - 1) ** 2 * down;
-      return { point, color: dye.clone().multiplyScalar(shade), uv: [angle * 4, down * 20] };
+      return { point, color: dye.clone().multiplyScalar(shade), uv: [angle * .64, down * 6.4] };
     }, side < 0);
   }
 
@@ -129,9 +113,9 @@ function trouserSurface(side) {
     fabricPatch(28, 2, -.10, .784, constant([angle - .015, angle + .015]), constant(.004), seam);
   }
   fabricPatch(3, 24, .781, .801, constant([-Math.PI, Math.PI]), constant(.0038), reinforcement);
-  fabricPatch(9, 12, .055, .266, v => [.56 + .21 * v ** 6, 1.78 - .17 * v ** 6],
+  fabricPatch(12, 12, .055, .266, v => [.39 + .21 * v ** 6, 1.78 - .17 * v ** 6],
     (v, u) => -.002 + .021 * Math.sin(Math.PI * v) ** .7 * Math.sin(Math.PI * u) ** .65, pocket);
-  fabricPatch(6, 12, .047, .11, v => [.49 + .14 * v ** 6, 1.83 - .12 * v ** 6],
+  fabricPatch(6, 12, .047, .11, v => [.32 + .14 * v ** 6, 1.83 - .12 * v ** 6],
     (v, u) => -.002 + .027 * Math.sin(Math.PI * v) ** .55 * Math.sin(Math.PI * u) ** .55, flap);
   return cloth.geometry();
 }
@@ -178,11 +162,12 @@ export function createJacketHem() {
       const y = MathUtils.lerp(top, bottom, v);
       const angle = MathUtils.lerp(start, end, u);
       const [width, depth, center] = profile(rows, y);
-      const ripple = .004 * Math.cos(angle * 7 + y * 21) + .003 * Math.sin(angle * 3 - y * 37);
+      const fold = Math.cos(angle * 7 + y * 21) + .7 * Math.sin(angle * 3 - y * 37);
+      const ripple = .006 * fold;
       return {
         point: [Math.sin(angle) * (width + ripple + offset), y, center - Math.cos(angle) * (depth + ripple + offset)],
-        color: color.clone().multiplyScalar(.86 + .14 * Math.cos(angle * 2 + y * 8) ** 2),
-        uv: [angle * 6, y * 18],
+        color: color.clone().multiplyScalar(.84 + .16 * fold),
+        uv: [angle * 1.12, y * 6.4],
       };
     });
   }
@@ -238,7 +223,7 @@ export function createBootGeometry(side) {
       return {
         point: vampPoint(side, z, angle, offset),
         color: color.clone().multiplyScalar(.83 + .17 * Math.cos(angle * 2 + z * 5) ** 2),
-        uv: [angle * 4, z * 25],
+        uv: [angle * .57, z * 10],
       };
     }, side > 0);
   }
@@ -283,8 +268,8 @@ export function createBootGeometry(side) {
       const end = vampPoint(side, z + .019, -sign * .57, .004);
       const middle = vampPoint(side, z + .0095, 0, .006 + sign * .001);
       cord(outsole, [start[0] - .004, start[1], start[2]], [start[0] + .004, start[1], start[2]], .004, tread);
-      cord(details, start, middle, .0019, laces);
-      cord(details, middle, end, .0019, laces);
+      cord(details, start, middle, .0027, laces);
+      cord(details, middle, end, .0027, laces);
     }
   }
 

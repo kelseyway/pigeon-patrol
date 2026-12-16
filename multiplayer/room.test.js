@@ -410,6 +410,23 @@ test('seeded office rounds place three compact jackpot flocks across both floors
       const now = round * 30;
       flight.startRound(birds, now);
       const loafers = birds.filter(bird => bird.breed === 'loafer');
+      const residents = birds.filter(bird => bird.breed === 'toilet');
+      assert.equal(residents.length, 1);
+      const resident = residents[0];
+      assert.equal(resident.zone.name, 'Toilets');
+      assert.equal(resident.health, resident.rare ? 14 : 12);
+      assert.equal(resident.floorY, 0);
+      assert.equal(resident.state, 'ground');
+      assert(map.ground.clear(resident.position));
+      if (!round) {
+        const start = resident.position.clone();
+        for (let step = 1; step <= 55; step++) {
+          flight.update(resident, .1, now + step * .1);
+          assert(resident.position.x > -33 && resident.position.x < -17);
+          assert(resident.position.z > -25.4 && resident.position.z < -21.2);
+        }
+        assert(resident.position.distanceTo(start) > .2);
+      }
       const buskers = birds.filter(bird => bird.breed === 'busker');
       const alleyEye = new Vector3(-8.897, 1.620, -68.766);
       assert.equal(buskers.length, 2);

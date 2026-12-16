@@ -2,8 +2,8 @@ export const rarePigeonFlag = 1 << 2;
 export const jackpotPigeonFlag = 1 << 3;
 const giantPigeonFlag = 1 << 7;
 export const jackpotBonus = 2;
-export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout', 'busker'];
-export const isGroundBreed = breed => breed === 'loafer' || breed === 'sprinter' || breed === 'busker';
+export const pigeonBreeds = ['common', 'loafer', 'sprinter', 'lookout', 'busker', 'toilet'];
+export const isGroundBreed = breed => ['loafer', 'sprinter', 'busker', 'toilet'].includes(breed);
 export const pigeonStandHeight = .21;
 export const sprinterSightRange = 2;
 
@@ -51,7 +51,8 @@ export function setPigeonVariant(bird, rare, breed = 'common') {
 
 export function rollPigeonVariant(bird, random) {
   setPigeonVariant(bird, bird.giant || random() < .1, bird.breed);
-  bird.health = bird.rare ? 3 : 1;
+  const baseHealth = bird.breed === 'toilet' ? 12 : 1;
+  bird.health = baseHealth + (bird.rare ? 2 : 0);
 }
 
 export function pigeonWingRate(bird) {
@@ -62,7 +63,7 @@ export function pigeonWingRate(bird) {
     return bird.breed === 'busker' ? 1.8 : .45;
   }
   if (bird.state === 'running') {
-    return bird.breed === 'loafer' ? 2.7 : 6.8;
+    return bird.breed === 'loafer' || bird.breed === 'toilet' ? 2.7 : 6.8;
   }
   if (bird.state === 'perched') {
     return .85;

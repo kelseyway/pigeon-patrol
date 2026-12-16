@@ -1,7 +1,7 @@
 import {
-  BufferGeometry, CatmullRomCurve3, Color, DataTexture, Float32BufferAttribute, Group, LinearFilter,
-  LinearMipmapLinearFilter, MathUtils, Mesh, MeshStandardMaterial, RepeatWrapping, Vector3,
+  BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Group, MathUtils, Mesh, Vector3,
 } from 'three';
+import { fabric as cloth, leather as hide } from './first-person-finishes.js';
 
 const horizontal = new Vector3(1, 0, 0);
 const vertical = new Vector3(0, 1, 0);
@@ -11,34 +11,10 @@ const palette = {
   hem: new Color(0x555c40),
   strap: new Color(0x34372b),
   thread: new Color(0x706951),
-  leather: new Color(0x34382f),
+  leather: new Color(0x514c3d),
   palm: new Color(0x494539),
   armor: new Color(0x282d27),
 };
-
-function texture() {
-  const size = 32;
-  const pixels = new Uint8Array(size * size * 4);
-  let seed = 3619;
-  for (let i = 0; i < size * size; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const weave = ((i % size + 2 * Math.floor(i / size)) % 4) * 13;
-    const value = 159 + weave + (seed >>> 28) * 2;
-    pixels.set([value, value, value, 255], i * 4);
-  }
-  const map = new DataTexture(pixels, size, size);
-  map.wrapS = map.wrapT = RepeatWrapping;
-  map.magFilter = LinearFilter;
-  map.minFilter = LinearMipmapLinearFilter;
-  map.generateMipmaps = true;
-  map.needsUpdate = true;
-  return map;
-}
-
-const grain = texture();
-const cloth = new MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain,
-  bumpScale: .0023, roughness: .94 });
-const hide = new MeshStandardMaterial({ vertexColors: true, bumpMap: grain, bumpScale: .0017, roughness: .74 });
 
 function createSurface() {
   const positions = [];
@@ -50,7 +26,9 @@ function createSurface() {
     // Each station gives centre XYZ and the two cross-section radii in metres.
     sweep(stations, axis, color, sides = 10) {
       const path = new CatmullRomCurve3(stations.map(([x, y, z]) => new Vector3(x, y, z)));
-      const rings = (stations.length - 1) * 2;
+      const sleeve = color === palette.sleeve;
+      const steps = sleeve ? 4 : 2;
+      const rings = (stations.length - 1) * steps;
       const center = new Vector3();
       const tangent = new Vector3();
       const across = new Vector3();
@@ -59,8 +37,8 @@ function createSurface() {
       const start = positions.length / 3;
       for (let row = 0; row <= rings; row++) {
         const t = row / rings;
-        const index = Math.min(Math.floor(row / 2), stations.length - 2);
-        const amount = row / 2 - index;
+        const index = Math.min(Math.floor(row / steps), stations.length - 2);
+        const amount = row / steps - index;
         const halfWidth = MathUtils.lerp(stations[index][3], stations[index + 1][3], amount);
         const halfDepth = MathUtils.lerp(stations[index][4], stations[index + 1][4], amount);
         path.getPoint(t, center);
@@ -72,12 +50,16 @@ function createSurface() {
         for (let column = 0; column <= sides; column++) {
           const around = column / sides;
           const angle = around * Math.PI * 2;
-          vertex.copy(center).addScaledVector(across, Math.cos(angle) * halfWidth)
-            .addScaledVector(normal, Math.sin(angle) * halfDepth);
+          const fold = sleeve ? Math.sin(t * 33 + 2.7 * Math.cos(angle + t * 6))
+            + .55 * Math.cos(5 * angle - t * 17) : 0;
+          const relief = .0039 * fold * Math.sin(t * Math.PI);
+          vertex.copy(center).addScaledVector(across, Math.cos(angle) * (halfWidth + relief))
+            .addScaledVector(normal, Math.sin(angle) * (halfDepth + relief));
           positions.push(vertex.x, vertex.y, vertex.z);
-          const wear = .87 + .13 * Math.sin(angle + t * 8) ** 2;
+          const joint = color === palette.leather && sides === 9 && (row === 4 || row === 7);
+          const wear = (.87 + .13 * Math.sin(angle + t * 8) ** 2 + fold * .19) * (joint ? .49 : 1);
           colors.push(color.r * wear, color.g * wear, color.b * wear);
-          uvs.push(around * 3, t * path.points.length);
+          uvs.push(around * (sleeve ? 2 : 1), t * (sleeve ? 2.5 : 1));
           if (row < rings && column < sides) {
             const a = start + row * (sides + 1) + column;
             const b = a + sides + 1;
@@ -118,7 +100,7 @@ function addSleeve(surface, x, y, z, side, reach) {
     [x + side * .012, y - .011, z + reach * .14, .041, .036],
     [x + side * .007, y - .007, z + .018, .036, .031],
     [x, y, z, .028, .025],
-  ], horizontal, palette.sleeve, 12);
+  ], horizontal, palette.sleeve, 14);
   surface.sweep([
     [x + side * .012, y - .011, z + .035, .039, .033],
     [x + side * .007, y - .007, z + .018, .039, .033],
@@ -146,15 +128,16 @@ function triggerGlove(body, uniform, w, d) {
     const y = .027 - finger * .022;
     const width = [.0105, .012, .011, .009][finger];
     const front = -d - .009 + finger * .003;
-    const end = -w - .011 + finger * .004;
+    const end = -w - .012 + finger * .0015;
     body.sweep([
       [w + .020, y - .004, -.005, width, width * .90],
       [w + .018, y, front + .015, width * 1.03, width],
       [w + .007, y + .004, front, width, width],
       [w - .013, y + .001, front - .003, width * .86, width * .90],
-      [end, y - .003, front + .006, width * .73, width * .75],
-      [end - .003, y - .004, front + .013, width * .34, width * .36],
-      [end - .003, y - .004, front + .016, 0, 0],
+      [end + .005, y - .003, front + .006, width * .89, width * .88],
+      [end, y - .004, front + .020, width * .83, width * .80],
+      [end + .002, y - .005, front + .029, width * .65, width * .63],
+      [end + .005, y - .006, front + .035, 0, 0],
     ], vertical, palette.leather, 9);
     body.sweep([
       [w + .026, y - .004, front + .031, .006, .003],
@@ -176,9 +159,9 @@ function supportGlove(body, uniform, w, h, fingerReach = .66) {
   addSleeve(uniform, -w - .043, -h - .044, .092, -1, .30);
   body.sweep([
     [-w - .046, -h - .045, .099, .028, .026],
-    [-w - .035, -h - .033, .070, .035, .027],
-    [-w - .011, -h - .019, .042, .045, .023],
-    [-w + .003, -h - .019, .010, .046, .020],
+    [-w - .035, -h - .033, .070, .039, .029],
+    [-w - .007, -h - .019, .042, .050, .026],
+    [-w + .009, -h - .019, .010, .052, .022],
     [-w + .013, -h - .018, -.027, .031, .016],
     [-w + .016, -h - .019, -.049, .010, .007],
   ], horizontal, palette.leather, 12);
@@ -201,11 +184,16 @@ function supportGlove(body, uniform, w, h, fingerReach = .66) {
       [-w - .023, -h * .86, z + .004, width * .85, .005],
       [-w - .019, -h * .50, z + .001, width * .70, .004],
     ], lengthwise, palette.armor, 8);
+    body.sweep([
+      [-w - .021, -h * .49, z - .001, .004, .001],
+      [-w - .021, -h * .30, z - .002, width * .72, .0025],
+      [-w - .018, -h * .11, z - .003, width * .56, .001],
+    ], lengthwise, palette.armor, 6);
   }
   body.sweep([
-    [-w + .023, -h - .021, .060, .015, .012],
-    [-w + .048, -h - .023, .038, .014, .012],
-    [w * .55, -h - .014, .009, .012, .011],
+    [-w + .012, -h - .021, .060, .022, .017],
+    [-w + .043, -h - .018, .038, .021, .017],
+    [w * .55, -h - .011, .009, .015, .013],
     [w * .91, -h + .001, -.004, .011, .008],
     [w, -h + .015, -.014, 0, 0],
   ], lengthwise, palette.palm);

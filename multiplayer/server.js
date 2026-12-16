@@ -18,6 +18,11 @@ const { values } = parseArgs({ options: {
   'no-open': { type: 'boolean' },
 } });
 const port = Number(values.port);
+const privateOrigin = values.local && process.env.PIGEON_HTTPS_ORIGIN
+  ? new URL(process.env.PIGEON_HTTPS_ORIGIN) : null;
+if (privateOrigin && privateOrigin.protocol !== 'https:') {
+  throw new Error('PIGEON_HTTPS_ORIGIN must be an HTTPS origin.');
+}
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error('Choose a port between 0 and 65535.');
 }
@@ -94,7 +99,8 @@ const loadTemplate = () => template ??= loadWorldTemplate().catch(error => {
 
 server.on('upgrade', (request, stream, head) => {
   const origin = request.headers.origin;
-  if (request.url !== '/match' || (origin && origin !== 'http://' + request.headers.host)
+  const privateMatch = privateOrigin && origin === privateOrigin.origin && request.headers.host === privateOrigin.host;
+  if (request.url !== '/match' || (origin && !privateMatch && origin !== 'http://' + request.headers.host)
       || sockets.clients.size >= 48) {
     stream.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
@@ -136,6 +142,9 @@ function lanAddress() {
 
 function makeInvite(request, code) {
   const host = request.headers.host;
+  if (privateOrigin && host === privateOrigin.host) {
+    return privateOrigin.origin + '/walkthrough/?room=' + code;
+  }
   const address = !values.local && /^(127\.0\.0\.1|localhost)(:|$)/.test(host) ? lanAddress() : undefined;
   return 'http://' + (address ? address + ':' + server.address().port : host) + '/walkthrough/?room=' + code;
 }
