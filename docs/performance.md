@@ -23,6 +23,23 @@ invoking checkout supplies the driver and pinned Chromium for both revisions.
 A single suite uses five fresh browser contexts and leaves an existing game
 server alone.
 
+## Multiplayer
+
+Run `npm run perf:multiplayer` for two players or `npm run perf:multiplayer -- 8`
+for a full room. The runner starts an isolated loopback server, joins the shared
+room, waits for live play, then turns and sprints for ten seconds. It reports
+received bytes on the last player's socket, including WebSocket framing and
+compression, and the gaps between full snapshots and intermediate avatar
+updates. World snapshots remain at 15 Hz. Moving avatars can update at 30 Hz.
+The time to live play includes the buy phase.
+
+This test measures server and transport behavior on one computer. To check a
+guest's actual load time and frame pacing, open the LAN invite on a second
+computer. Record a cold load and a refresh separately in the browser's Network
+panel, then try the same route on both graphics settings. Reload after choosing
+High to include the full texture set. Large model downloads may exceed the
+browser's HTTP cache limit even when the server supplies an ETag.
+
 ## Scenarios
 
 Every measured run clicks a normal solo destination, warms up for 120 frames,

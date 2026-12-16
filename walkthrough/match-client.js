@@ -5,7 +5,8 @@ export function createMatchClient(handlers) {
   let identity;
   let latest;
   let receivedAt = 0;
-  let lastInput = -Infinity;
+  let lastInput;
+  let lastInputAt;
 
   function receiveState(state) {
     receivedAt = performance.now();
@@ -85,7 +86,7 @@ export function createMatchClient(handlers) {
     disconnect() {
       const closing = socket;
       socket = identity = latest = undefined;
-      lastInput = -Infinity;
+      lastInput = undefined;
       closing?.close();
     },
     input(side, forward, sprint, yaw, pitch, jump = false, force = false) {
@@ -93,11 +94,19 @@ export function createMatchClient(handlers) {
         return;
       }
       const now = performance.now();
-      if (!force && !jump && now - lastInput < 36) {
-        return;
+      // Changes to movement go out on the first frame. Refresh held keys well before
+      // the host's 270 ms input timeout, even when the aim hasn't changed.
+      if (!force && !jump && lastInput && side === lastInput.side
+          && forward === lastInput.forward && sprint === lastInput.sprint) {
+        const looking = yaw !== lastInput.yaw || pitch !== lastInput.pitch;
+        const interval = looking ? 30 : (side || forward) ? 100 : Infinity;
+        if (now - lastInputAt < interval) {
+          return;
+        }
       }
-      lastInput = now;
-      send({ type: 'input', side, forward, sprint, yaw, pitch, jump });
+      lastInputAt = now;
+      lastInput = { type: 'input', side, forward, sprint, yaw, pitch, jump };
+      send(lastInput);
     },
     fire(yaw, pitch) { send({ type: 'fire', yaw, pitch }); },
     reload() { send({ type: 'reload' }); },

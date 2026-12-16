@@ -21,6 +21,8 @@ Open http://127.0.0.1:8787/walkthrough/ in your browser if it doesn't open autom
 
 Select **Enter office** for solo play. For LAN multiplayer, enter a player name and select **Join room**. The default code is **PIGEON**. The first player opens the shared room and other players on the same host join it. For a separate match, select **Create private room** and share its invite or five-character code. Rooms support up to eight players. Select **Enter match** once you're in a room. Rounds begin when both teams have players.
 
+For office Wi-Fi, share the **Same-network players** address printed by the server or copy the invite in the lobby. A new guest defaults to **Balanced** graphics. This downloads a smaller model with the same geometry, caps rendering at 1.44 million pixels, and skips expensive lighting effects. To load all surface detail, choose **High** and refresh before joining. The browser remembers the graphics setting.
+
 | Control | Action |
 | --- | --- |
 | WASD and mouse | Move and look |

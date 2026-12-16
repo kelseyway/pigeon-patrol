@@ -1,4 +1,5 @@
 import { Box3, DoubleSide, Group, Matrix4, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { createCollisionGrid } from './collision-grid.js';
 import { createGlassEffects } from './glass-effects.js';
 import { damagedScreenMaterial } from './damaged-screen.js';
 import { collisionMesh } from './physics.js';
@@ -14,8 +15,8 @@ export async function createRoomPhysics(scene, model, collider, paneHulls, upper
   const panesById = new Map();
   const paneChanges = [];
   let remote = false;
-  const paneCells = new Map();
-  const nearbyPanes = new Set();
+  const paneGrid = createCollisionGrid(2);
+  const doorGrid = createCollisionGrid(2);
   const doorBounds = new Map(doors.map((door) => [door, new Box3()]));
   const doorsByHull = new Map(doors.map((door) => [door.hull, door]));
   const material = new MeshBasicMaterial({ side: DoubleSide });
@@ -73,17 +74,8 @@ export async function createRoomPhysics(scene, model, collider, paneHulls, upper
       if (propId) {
         propPanes.set(root, pane);
       }
-    } else {
-      for (let x = Math.floor(bounds.min.x / 4); x <= Math.floor(bounds.max.x / 4); x++) {
-        for (let z = Math.floor(bounds.min.z / 4); z <= Math.floor(bounds.max.z / 4); z++) {
-          const key = x + ',' + z;
-          if (!paneCells.has(key)) {
-            paneCells.set(key, []);
-          }
-          paneCells.get(key).push(pane);
-        }
-      }
     }
+    paneGrid.index(pane, bounds);
   }
 
   const props = await createPropPhysics(scene, model, metadata, collider, destruction, doors, panes.values(), headless);
@@ -100,6 +92,7 @@ export async function createRoomPhysics(scene, model, collider, paneHulls, upper
       if (!pane.hull.matrixWorld.equals(pane.root.matrixWorld)) {
         pane.hull.matrixWorld.copy(pane.root.matrixWorld);
         pane.bounds.copy(pane.hull.geometry.boundingBox).applyMatrix4(pane.hull.matrixWorld);
+        paneGrid.index(pane, pane.bounds);
       }
     }
   }
@@ -113,7 +106,9 @@ export async function createRoomPhysics(scene, model, collider, paneHulls, upper
       changed = true;
       door.collisionAngle = door.angle;
       door.hull.matrixWorld.copy(door.object.matrixWorld);
-      doorBounds.get(door).copy(door.hull.geometry.boundingBox).applyMatrix4(door.hull.matrixWorld);
+      const bounds = doorBounds.get(door);
+      bounds.copy(door.hull.geometry.boundingBox).applyMatrix4(door.hull.matrixWorld);
+      doorGrid.index(door, bounds);
     }
     if (changed) {
       syncAttachedPanes();
@@ -123,42 +118,39 @@ export async function createRoomPhysics(scene, model, collider, paneHulls, upper
   collider.raycast = function (ray, hits) {
     syncDoors();
     staticRaycast.call(this, ray, hits);
-    const end = Math.min(ray.far, hits[0]?.distance ?? Infinity);
-    const origin = ray.ray.origin;
-    const endY = Number.isFinite(end) ? origin.y + ray.ray.direction.y * end : origin.y;
-    let candidates = ray.ignorePanes ? [] : panes.values();
-    if (!ray.ignorePanes && end < 3) {
-      nearbyPanes.clear();
-      const endX = origin.x + ray.ray.direction.x * end;
-      const endZ = origin.z + ray.ray.direction.z * end;
-      for (let x = Math.floor(Math.min(origin.x, endX) / 4); x <= Math.floor(Math.max(origin.x, endX) / 4); x++) {
-        for (let z = Math.floor(Math.min(origin.z, endZ) / 4); z <= Math.floor(Math.max(origin.z, endZ) / 4); z++) {
-          for (const pane of paneCells.get(x + ',' + z) ?? []) {
-            nearbyPanes.add(pane);
-          }
-        }
+    const { origin, direction } = ray.ray;
+    const end = ray.firstHitOnly ? Math.min(ray.far, hits[0]?.distance ?? Infinity) : ray.far;
+    let candidates;
+    let frames;
+    if (end < 9) {
+      const endX = origin.x + direction.x * end;
+      const endZ = origin.z + direction.z * end;
+      const minX = Math.min(origin.x, endX);
+      const minZ = Math.min(origin.z, endZ);
+      const maxX = Math.max(origin.x, endX);
+      const maxZ = Math.max(origin.z, endZ);
+      if (!ray.ignorePanes) {
+        candidates = paneGrid.nearby(minX, minZ, maxX, maxZ);
       }
-      for (const pane of attachedPanes) {
-        if (ray.roomProps || !pane.propId) {
-          nearbyPanes.add(pane);
-        }
-      }
-      candidates = nearbyPanes;
-    }
-    for (const pane of candidates) {
-      if ((ray.flightPlanning && pane.door) || (!ray.roomProps && pane.propId)
-          || pane.broken || destruction.isDestroyed(pane.root)
-          || (Number.isFinite(end) && ((origin.y < pane.bounds.min.y && endY < pane.bounds.min.y)
-          || (origin.y > pane.bounds.max.y && endY > pane.bounds.max.y)))) {
-        continue;
-      }
-      if (ray.ray.intersectsBox(pane.bounds)) {
-        pane.hull.raycast(ray, hits);
+      if (!ray.flightPlanning) {
+        frames = doorGrid.nearby(minX, minZ, maxX, maxZ);
       }
     }
-    for (const [door, bounds] of doorBounds) {
-      if (!ray.flightPlanning && ray.ray.intersectsBox(bounds)) {
-        door.hull.raycast(ray, hits);
+    if (!ray.ignorePanes) {
+      for (const pane of candidates ?? panes.values()) {
+        if ((ray.flightPlanning && pane.door) || (!ray.roomProps && pane.propId) || pane.broken) {
+          continue;
+        }
+        if (ray.ray.intersectsBox(pane.bounds) && !destruction.isDestroyed(pane.root)) {
+          pane.hull.raycast(ray, hits);
+        }
+      }
+    }
+    if (!ray.flightPlanning) {
+      for (const door of frames ?? doors) {
+        if (ray.ray.intersectsBox(doorBounds.get(door))) {
+          door.hull.raycast(ray, hits);
+        }
       }
     }
     destruction.raycast(ray, hits);

@@ -483,6 +483,22 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
     };
   }
 
+  // Between full snapshots, send just the moving avatars. Keep the office and flock at 15 Hz.
+  function motionUpdate() {
+    const changes = [];
+    for (const player of players.values()) {
+      const { x, y, z } = player.walk.feet;
+      const { yaw, pitch, lastPose } = player;
+      if (!player.health || (lastPose && x === lastPose[0] && y === lastPose[1] && z === lastPose[2]
+          && yaw === lastPose[3] && pitch === lastPose[4])) {
+        continue;
+      }
+      player.lastPose = [x, y, z, yaw, pitch];
+      changes.push([player.id, +x.toFixed(4), +y.toFixed(4), +z.toFixed(4), +yaw.toFixed(4), +pitch.toFixed(4)]);
+    }
+    return changes.length ? JSON.stringify({ type: 'motion', changes }) : null;
+  }
+
   function birdPacket() {
     const packet = Buffer.allocUnsafe(2 + birds.length * birdWords * 2);
     packet.writeUInt16LE(birds.length, 0);
@@ -691,6 +707,7 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
         || pending.some(event => event.type === 'blast' || event.type === 'pickupShotgun' || event.weapon === 'bazooka');
       const state = frame ? JSON.stringify(snapshot(false)) : null;
       const packet = state ? birdPacket() : null;
+      const motion = !frame && players.size > 1 && phase === 'live' && motionUpdate();
       const events = pending.splice(0).map(event => JSON.stringify(event));
       for (const { id, socket } of players.values()) {
         if (socket.readyState !== 1) {
@@ -701,11 +718,13 @@ export function createRoom(code, world, spawnSlots = pigeonSpawnSlots(world.map)
           continue;
         }
         for (const event of events) {
-          socket.send(event);
+          socket.send(event, { compress: false });
         }
         if (state) {
           socket.send(state);
           socket.send(packet, { binary: true });
+        } else if (motion) {
+          socket.send(motion, { compress: false });
         }
         if (coos.has(id)) {
           socket.send(coos.get(id));
