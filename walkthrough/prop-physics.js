@@ -2,6 +2,7 @@ import {
   Box3, FrontSide, Group, Matrix4, Object3D, Quaternion, Ray, Vector3,
 } from 'three';
 import Rapier from './vendor/rapier.mjs';
+import { createCollisionGrid } from './collision-grid.js';
 import { createPropRendering } from './prop-rendering.js';
 
 const profiles = {
@@ -14,7 +15,6 @@ const profiles = {
 const up = new Vector3(0, 1, 0);
 const step = 1 / 60;
 const maxSubsteps = 3;
-const cellSize = 2;
 const directions = [];
 for (const x of [-1, 0, 1]) {
   for (const y of [-1, 0, 1]) {
@@ -59,14 +59,13 @@ export async function createPropPhysics(scene, model, metadata, staticMesh, dest
   // Older exports tagged both ceiling fan cages with the desktop fan model.
   const movable = metadata.physics_props.filter(entry => !entry.name.includes('Team office fan cages'));
   const bodies = new Map(movable.map((entry) => [entry.id, {
-    ...entry, parts: [], surfaces: [], bounds: new Box3(), localBounds: new Box3(), cells: [],
+    ...entry, parts: [], surfaces: [], bounds: new Box3(), localBounds: new Box3(),
   }]));
   const colliderOwners = new Map();
-  const grid = new Map();
+  const { index: indexBody, nearby } = createCollisionGrid(2);
   const awake = new Set();
   const renderBodies = new Set();
   const dirtyBodies = new Set();
-  const candidates = new Set();
   const hitPoint = new Vector3();
   const target = new Vector3();
   const direction = new Vector3();
@@ -152,51 +151,6 @@ export async function createPropPhysics(scene, model, metadata, staticMesh, dest
       }
     }
   });
-
-  function indexBody(prop) {
-    const { min, max } = prop.bounds;
-    const minX = Math.floor(min.x / cellSize);
-    const minZ = Math.floor(min.z / cellSize);
-    const maxX = Math.floor(max.x / cellSize);
-    const maxZ = Math.floor(max.z / cellSize);
-    if (minX === prop.minX && minZ === prop.minZ && maxX === prop.maxX && maxZ === prop.maxZ) {
-      return;
-    }
-    prop.minX = minX;
-    prop.minZ = minZ;
-    prop.maxX = maxX;
-    prop.maxZ = maxZ;
-    for (const key of prop.cells) {
-      const cell = grid.get(key);
-      cell.delete(prop);
-      if (!cell.size) {
-        grid.delete(key);
-      }
-    }
-    prop.cells.length = 0;
-    for (let x = minX; x <= maxX; x++) {
-      for (let z = minZ; z <= maxZ; z++) {
-        const key = x + ',' + z;
-        if (!grid.has(key)) {
-          grid.set(key, new Set());
-        }
-        grid.get(key).add(prop);
-        prop.cells.push(key);
-      }
-    }
-  }
-
-  function nearby(minX, minZ, maxX, maxZ) {
-    candidates.clear();
-    for (let x = Math.floor(minX / cellSize); x <= Math.floor(maxX / cellSize); x++) {
-      for (let z = Math.floor(minZ / cellSize); z <= Math.floor(maxZ / cellSize); z++) {
-        for (const prop of grid.get(x + ',' + z) ?? []) {
-          candidates.add(prop);
-        }
-      }
-    }
-    return candidates;
-  }
 
   for (const [id, prop] of bodies) {
     const origin = scenePoint(prop.origin);
@@ -310,7 +264,7 @@ export async function createPropPhysics(scene, model, metadata, staticMesh, dest
     });
     prop.large = prop.kind === 'desk' || prop.kind === 'counter' || prop.kind === 'table'
       || prop.kind === 'chair' || prop.size.y > 0.48;
-    indexBody(prop);
+    indexBody(prop, prop.bounds);
   }
 
   // A resting object should fall if the desk, shelf or object under it moves.
@@ -412,7 +366,7 @@ export async function createPropPhysics(scene, model, metadata, staticMesh, dest
       reveal(prop);
       prop.waitingToRender = false;
     }
-    indexBody(prop);
+    indexBody(prop, prop.bounds);
     if (!renderBodies.has(prop)) {
       return false;
     }
@@ -535,7 +489,7 @@ export async function createPropPhysics(scene, model, metadata, staticMesh, dest
         prop.body.setTranslation(target, false);
         prop.body.setRotation(rotation, false);
         prop.bounds.copy(prop.localBounds).applyMatrix4(pose.compose(target, rotation, unitScale));
-        indexBody(prop);
+        indexBody(prop, prop.bounds);
         if (!renderBodies.has(prop)) {
           reveal(prop);
         }
@@ -817,7 +771,7 @@ export async function createPropPhysics(scene, model, metadata, staticMesh, dest
           prop.quiet = 0;
           prop.contentsReleased = false;
           prop.body.enableCcd(false);
-          indexBody(prop);
+          indexBody(prop, prop.bounds);
         }
       }
       for (const prop of renderBodies) {

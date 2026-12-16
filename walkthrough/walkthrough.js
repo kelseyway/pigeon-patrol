@@ -55,7 +55,9 @@ let updateVisibility;
 let updateFixtureLights;
 let updateLocalFixtures;
 let setSurfaceLighting;
-let highQuality = localStorage.getItem('office-graphics') !== 'balanced';
+const guest = !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+const graphics = localStorage.getItem('office-graphics');
+let highQuality = graphics ? graphics === 'high' : !guest;
 let highQualitySupported;
 let sizeScale;
 let physics;
@@ -177,7 +179,7 @@ function updateLights() {
 }
 
 function prepareMaterials(model) {
-  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const anisotropy = Math.min(guest && !highQuality ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
   const materials = new Set();
   model.traverse((object) => {
     if (object.isMesh) {
@@ -247,8 +249,15 @@ function updateInteraction() {
   }
 }
 
+function resolutionCeiling() {
+  if (guest && !highQuality) {
+    return Math.min(devicePixelRatio, 1, Math.sqrt(1_440_000 / (window.innerWidth * window.innerHeight)));
+  }
+  return Math.min(devicePixelRatio, highQuality ? 1.25 : 1);
+}
+
 function adaptResolution(time, interval, sample) {
-  const ceiling = Math.min(devicePixelRatio, highQuality ? 1.25 : 1);
+  const ceiling = resolutionCeiling();
   const quality = renderBudget.update(time, interval, sample, sizeScale, effectsScale, highQuality, ceiling);
   if (!quality) {
     return;
@@ -519,6 +528,8 @@ function connectControls() {
     });
   }
   window.addEventListener('resize', () => {
+    sizeScale = Math.min(sizeScale, resolutionCeiling());
+    renderer.setPixelRatio(sizeScale);
     resize();
     renderScene();
   });
@@ -529,7 +540,7 @@ function connectControls() {
     highQuality = quality.value === 'high';
     setSurfaceLighting?.(highQuality);
     localStorage.setItem('office-graphics', quality.value);
-    sizeScale = Math.min(devicePixelRatio, highQuality ? 1.25 : 1);
+    sizeScale = resolutionCeiling();
     gpuTimer?.reset();
     renderBudget.reset();
     effectsScale = 1;
@@ -685,7 +696,7 @@ async function init() {
   });
   highQualitySupported = renderer.extensions.has('EXT_color_buffer_float');
   highQuality &&= highQualitySupported;
-  sizeScale = Math.min(devicePixelRatio, highQuality ? 1.25 : 1);
+  sizeScale = resolutionCeiling();
   renderer.setPixelRatio(sizeScale);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -698,14 +709,18 @@ async function init() {
   resize();
 
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const compact = guest && !highQuality;
+  const modelRequest = compact
+    ? loader.loadAsync('../office-browser.glb?quality=balanced', progress)
+      .catch(() => loader.loadAsync('../office-browser.glb', progress))
+    : loader.loadAsync('../office-browser.glb', progress);
   const layoutRequest = manifest();
   const floorLightRequest = layoutRequest.then(loadFloorLighting).catch((error) => {
     console.warn('The baked floor lighting is unavailable.', error);
     return null;
   });
   const [model, solid, layout, floorLight, displayGrade, roomLight] = await Promise.all([
-    loader.loadAsync('../office-browser.glb', progress)
-      .catch(() => loader.loadAsync('../office.glb', progress)),
+    modelRequest.catch(() => loader.loadAsync('../office.glb', progress)),
     loader.loadAsync('../office-collision.glb'),
     layoutRequest,
     floorLightRequest,
@@ -801,7 +816,7 @@ async function init() {
   });
   game.resize(renderer.domElement.height);
   await roomPhysics.prepareRendering(async (objects) => {
-    for (const quality of highQualitySupported ? [false, true] : [false]) {
+    for (const quality of highQualitySupported && !compact ? [false, true] : [false]) {
       updateLocalFixtures(physics.feet, camera, physics.mesh, quality, doors, roomPhysics.revision);
       await rendering.compileProps(objects, quality);
     }

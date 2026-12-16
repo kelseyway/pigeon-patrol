@@ -335,6 +335,10 @@ export function createPigeonGame({ scene, camera, collider, metadata, doors, ui,
   }
 
   function receiveMatchEvent(event) {
+    if (event.type === 'motion') {
+      avatars.move(event.changes);
+      return;
+    }
     if (event.type === 'pickupShotgun') {
       if (event.player === network.identity.id) confirmPickup();
       return;

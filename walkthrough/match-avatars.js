@@ -158,6 +158,16 @@ export function createMatchAvatars(scene) {
         }
       }
     },
+    move(changes) {
+      for (const [id, x, y, z, yaw, pitch] of changes) {
+        const avatar = avatars.get(id);
+        if (avatar) {
+          avatar.target.set(x, y, z);
+          avatar.yaw = yaw;
+          avatar.pitch = pitch;
+        }
+      }
+    },
     fire(id) {
       const avatar = avatars.get(id);
       if (avatar) {

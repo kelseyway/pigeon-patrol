@@ -5,9 +5,12 @@ import { realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { extname, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
+import { createGzip, gzip } from 'node:zlib';
 import { WebSocketServer } from 'ws';
+import { guestModel } from './guest-model.js';
 import { createRoom } from './room.js';
 import { loadWorldTemplate } from './world.js';
 import { defaultRoomCode } from '../walkthrough/match-rules.js';
@@ -39,6 +42,10 @@ const mime = {
   '.bin': 'application/octet-stream',
 };
 
+const gzipAsync = promisify(gzip);
+const compressible = new Set(['.js', '.mjs', '.html', '.css', '.json']);
+let guestAsset;
+
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
@@ -68,15 +75,50 @@ const server = createServer(async (request, response) => {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { 'Content-Type': mime[extension], 'Content-Length': info.size,
-      'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+    const compact = relative === 'office-browser.glb' && url.searchParams.get('quality') === 'balanced';
+    const compress = (compressible.has(extension) || compact || relative === 'office-collision.glb')
+      && request.headers['accept-encoding']?.split(',').some(value => value.trim() === 'gzip');
+    const etag = `W/"${info.size}-${info.mtimeMs}-${compact ? 'balanced-v1' : 'full'}"`;
+    response.setHeader('ETag', etag);
+    response.setHeader('Cache-Control', 'no-cache');
+    response.setHeader('Vary', 'Accept-Encoding');
+    if (request.headers['if-none-match'] === etag) {
+      response.writeHead(304).end();
+      return;
+    }
+    response.setHeader('Content-Type', mime[extension]);
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    if (compress) {
+      response.setHeader('Content-Encoding', 'gzip');
+    }
+    if (compact) {
+      // All guests share one build. Invalidate it when the source model changes.
+      if (compress && guestAsset?.etag !== etag) {
+        const data = guestModel(target).then(model => gzipAsync(model, { level: 1 })).catch(error => {
+          if (guestAsset?.etag === etag) {
+            guestAsset = undefined;
+          }
+          throw error;
+        });
+        guestAsset = { etag, data };
+      }
+      const data = compress ? await guestAsset.data : await guestModel(target);
+      response.setHeader('Content-Length', data.length);
+      response.end(request.method === 'HEAD' ? undefined : data);
+      return;
+    }
+    if (!compress) {
+      response.setHeader('Content-Length', info.size);
+    }
     if (request.method === 'HEAD') {
       response.end();
+      return;
+    }
+    const stream = createReadStream(target);
+    if (compress) {
+      await pipeline(stream, createGzip({ level: 1 }), response);
     } else {
-      const stream = createReadStream(target);
-      response.on('close', () => stream.destroy());
-      stream.on('error', () => response.destroy());
-      stream.pipe(response);
+      await pipeline(stream, response);
     }
   } catch {
     if (!response.headersSent) {
@@ -88,7 +130,11 @@ const server = createServer(async (request, response) => {
 });
 server.headersTimeout = 8000;
 server.requestTimeout = 12_000;
-const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
+const sockets = new WebSocketServer({
+  noServer: true,
+  maxPayload: 2048,
+  perMessageDeflate: { zlibDeflateOptions: { level: 1 }, clientNoContextTakeover: true },
+});
 const rooms = new Map();
 const preparingRooms = new Map();
 let template;
